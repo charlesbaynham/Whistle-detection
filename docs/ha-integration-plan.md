@@ -2,7 +2,8 @@
 
 Status: **accepted** by Charles, 27 Nov 2026. Build option A (MQTT discovery only) first to prove the MQTT
 side, then option C (A + custom integration). Working copy with discussion:
-<https://claude.ai/artifact/NWb1w9mMSwhWYDZtfQ9YYQ>. The wire protocol as built lives in [mqtt.md](mqtt.md).
+<https://claude.ai/artifact/NWb1w9mMSwhWYDZtfQ9YYQ>. The wire protocol as built lives in [mqtt.md](mqtt.md). Next steps (library, learn, add-on) are planned in
+[full-integration-plan.md](full-integration-plan.md), which revises the pattern-library decision.
 
 ## Summary
 
@@ -127,7 +128,7 @@ whistle. One node is just N = 1.
   blobs, learn/recording workbench. The integration stays the pattern-library source of truth and talks to
   the add-on only over MQTT.
 - Split: integration = HA-native state/entities; add-on = heavy DSP, storage, web UI.
-- Needs HA OS or Supervised; on HA Container the same image runs as a plain container.
+- Needs HA OS or Supervised: VM 103 is HAOS 17.2, so fine.
 
 ## Errors and auth
 

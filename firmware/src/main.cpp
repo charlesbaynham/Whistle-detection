@@ -224,6 +224,15 @@ bool beep_result_tones(int r) {
   return r == DETECTED ? beep(UP, 3) : r == SERVER_ERROR ? beep(ERR, 3) : beep(FLAT, 2);
 }
 
+// Debug aid: the Nokia tune (an octave up, for the little speaker) on every boot, so a reboot is audible, e.g. after
+// the Wi-Fi watchdog fires. Set BOOT_JINGLE false (or delete this and its call in setup()) to silence it.
+constexpr bool BOOT_JINGLE = true;
+void boot_jingle() {
+  static const Tone NOKIA[] = {{1319, 90}, {1175, 90}, {740, 180}, {831, 180}, {1109, 90}, {988, 90}, {587, 180},
+                               {659, 180}, {988, 90},  {880, 90},  {554, 180}, {659, 180}, {880, 360}};
+  play_tones(NOKIA, sizeof NOKIA / sizeof *NOKIA);  // mic isn't installed yet at this point in setup()
+}
+
 // ---- network ----
 // Shared secret for the server's WHISTLE_DEVICE_TOKEN check; empty = none sent.
 const String& device_token_header() {
@@ -1011,9 +1020,33 @@ void setup() {
                 ESP.getMaxAllocHeap());
   settings::load();
   boot_state = settings::boot_load();
-  const bool manual = held_at_boot();
+  const bool manual = held_at_boot();  // hold the button while powering up
+  if (BOOT_JINGLE) boot_jingle();      // regardless of Wi-Fi state; the mic isn't up yet
+
+  // Setup mode (portal.h): by button, after failed verification of just-saved settings, with nothing configured,
+  // or when the saved Wi-Fi has not come up on several boots in a row.
+  const settings::Settings& c = settings::cfg;
+  if (manual) portal::run(portal::MANUAL, 0, setup_cue);
+  if (boot_state.mode == settings::SETUP) portal::run(portal::VERIFY, boot_state.failed, setup_cue);
+  if (!*c.wifi_ssid) portal::run(portal::NO_WIFI, 0, setup_cue);
+  if (boot_state.fails >= settings::FAILS_TO_PORTAL) portal::run(portal::UNREACHABLE, 0, setup_cue);
+
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) { last_disconnect_reason = info.wifi_sta_disconnected.reason; },
+               ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   // Wi-Fi and OTA first, so they get their memory and stay up whatever happens to the audio path.
   net_init();
+  if (boot_state.mode == settings::VERIFY) {
+    boot_state.failed = verify_settings();
+    boot_state.fails = 0;
+    boot_state.mode = boot_state.failed ? settings::SETUP : settings::RUN;
+    settings::boot_store(boot_state);
+    if (boot_state.failed) {
+      Serial.println("verify: failed, rebooting into setup mode");
+      delay(100);
+      ESP.restart();
+    }
+    Serial.println("verify: settings ok");
+  }
   ring_init(server_tls ? MIN_FREE_AFTER_TLS : MIN_FREE_AFTER);
   audio_ok = ring_len && mic_init();
   Serial.printf("whistle-fw %s: %s, ring %.2f s (%d blocks), heap %u free, %u max block\n", GIT_REV,
