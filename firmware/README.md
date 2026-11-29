@@ -20,6 +20,31 @@ LED: blue at boot, then blue brightness = mic level. Amber while a clip uploads,
 (server detected a pattern) or red (rejected, or upload failed). White while the button is held,
 magenta during OTA.
 
+## Setup portal (Wi-Fi, MQTT and server settings without reflashing)
+
+Settings live in NVS (`cfg` namespace) and override the build-time `secrets.ini` values field by field; a field
+the portal never changed still follows `secrets.ini`, so a fresh USB or OTA flash keeps stored settings and an
+unconfigured board behaves exactly as before. Hostname and OTA password stay build-time. Fields: Wi-Fi SSID and
+password, MQTT host/port/user/password, server (`debug_server`, e.g. `10.0.1.2:8000`) and device token.
+
+Setup mode is an access point `whistle-echo-setup-xxxx` (WPA2, password = the OTA password; open if that is
+shorter than 8 characters) with a captive web form at `http://192.168.4.1/`. LED breathes amber (red when marked
+fields failed) and two short beeps + a rising one play on entry. ArduinoOTA also runs there, so a bad build can be
+replaced over the AP without USB. It opens when:
+
+- the button is held for 2 s while powering up (white LED while holding): the way in when Wi-Fi works;
+- nothing is configured (no SSID in `secrets.ini` and none saved);
+- the saved Wi-Fi never came up on 3 boots in a row (the 30 s watchdog reboots; the counter is in NVS `boot`).
+  It retries the saved network every 5 min of portal idle, so a router that boots slower than the board recovers;
+- just-saved settings failed verification (below).
+
+Save writes NVS and reboots in verify mode: join Wi-Fi (20 s), connect to the broker, TCP-connect to the server.
+Any failure is recorded (which fields) before rebooting into setup mode, which shows the entered values with the
+failed ones in red: SSID not found, password rejected, broker unreachable (host/port), broker login refused
+(user/password), server unreachable. Passwords are never echoed; blank keeps them. "Use built-in defaults"
+forgets all overrides. A portal left idle for 10 min (not when nothing is configured) reboots into normal
+operation. Runtime outages never open the portal on their own except via the 3-boots rule above.
+
 ## Trigger
 
 `lib/whistle_dsp/` is a streaming port of the v1 note-sequence detector, `notes.device_events` in the

@@ -8,7 +8,7 @@ namespace portal {
 enum Reason {
   NO_WIFI,      // nothing configured
   UNREACHABLE,  // saved Wi-Fi did not come up on several boots in a row
-  VERIFY,       // just-saved settings failed verification; the failed fields are marked
+  VERIFY_FAILED,  // just-saved settings failed verification; the failed fields are marked
   MANUAL,       // button held at power-up
 };
 

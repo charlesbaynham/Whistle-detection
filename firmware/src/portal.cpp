@@ -60,8 +60,8 @@ struct Row {
   const char* type;
   const char* hint;       // optional help text
   const char* error;      // shown when the field is marked
-  const char* list = nullptr;
-  const char* clear_id = nullptr;  // password fields: a "clear it" checkbox instead of echoing the value
+  const char* list;
+  const char* clear_id;  // password fields: a "clear it" checkbox instead of echoing the value
 };
 
 String row(const Row& r, uint8_t failed) {
@@ -81,7 +81,7 @@ String row(const Row& r, uint8_t failed) {
 
 String banner(Reason reason, uint8_t failed) {
   switch (reason) {
-    case VERIFY:
+    case VERIFY_FAILED:
       return failed ? "<p class=ban>The settings you saved did not work (fields marked in red). They are shown as you "
                       "entered them; fix them and save again.</p>"
                     : "<p class=ban>Setup mode.</p>";
@@ -100,18 +100,18 @@ void send_form(Reason reason, uint8_t failed) {
   String p = PAGE_HEAD;
   p += "<h1>Whistle node setup</h1>" + banner(reason, failed) + "<form method=post action=/save>";
   p += "<fieldset><legend>Wi-Fi</legend>";
-  p += row({F_SSID, "ssid", "Network name", c.wifi_ssid, "text", nullptr, "Network not found - check the name.", "nets"},
+  p += row({F_SSID, "ssid", "Network name", c.wifi_ssid, "text", nullptr, "Network not found - check the name.", "nets", nullptr},
            failed);
   p += row({F_WPASS, "wpass", "Password", c.wifi_password, "password", nullptr, "Password rejected.", nullptr, "clr_wpass"},
            failed);
   p += "<datalist id=nets>" + ssid_options + "</datalist></fieldset>";
   p += "<fieldset><legend>MQTT (Home Assistant) - leave the host empty for none</legend>";
-  p += row({F_MHOST, "mhost", "Broker host or IP", c.mqtt_host, "text", nullptr, "Could not connect to the broker."}, failed);
-  p += row({F_MPORT, "mport", "Port", port, "number", nullptr, "Could not connect to the broker."}, failed);
-  p += row({F_MUSER, "muser", "User", c.mqtt_user, "text", nullptr, "Login refused."}, failed);
+  p += row({F_MHOST, "mhost", "Broker host or IP", c.mqtt_host, "text", nullptr, "Could not connect to the broker.", nullptr, nullptr}, failed);
+  p += row({F_MPORT, "mport", "Port", port, "number", nullptr, "Could not connect to the broker.", nullptr, nullptr}, failed);
+  p += row({F_MUSER, "muser", "User", c.mqtt_user, "text", nullptr, "Login refused.", nullptr, nullptr}, failed);
   p += row({F_MPASS, "mpass", "Password", c.mqtt_password, "password", nullptr, "Login refused.", nullptr, "clr_mpass"}, failed);
   p += "</fieldset><fieldset><legend>whistle-lab server - leave empty for none</legend>";
-  p += row({F_SERVER, "srv", "Server", c.server, "text", "host:port, or http://host:port", "Could not reach the server."}, failed);
+  p += row({F_SERVER, "srv", "Server", c.server, "text", "host:port, or http://host:port", "Could not reach the server.", nullptr, nullptr}, failed);
   p += row({0, "tok", "Device token", c.device_token, "password", nullptr, "", nullptr, "clr_tok"}, failed);
   p += "</fieldset><button type=submit>Save and reboot</button></form>";
   p += "<form method=post action=/reset onsubmit=\"return confirm('Forget saved settings and use the built-in "
@@ -163,7 +163,7 @@ void handle_save() {
     return;
   }
   settings::save(s);
-  boot_store({0, VERIFY, 0});
+  boot_store({0, settings::VERIFY, 0});
   Serial.println("portal: saved, rebooting to verify");
   send_message("Saved", "The board is rebooting and will check the new settings. If one does not work it comes "
                         "back in setup mode with the failed field marked. Reconnect to your normal Wi-Fi now.");
@@ -173,7 +173,7 @@ void handle_save() {
 void handle_reset() {
   last_activity = millis();
   clear_overrides();
-  boot_store({0, VERIFY, 0});
+  boot_store({0, settings::VERIFY, 0});
   send_message("Reset", "Saved settings forgotten; rebooting with the built-in defaults.");
   reboot_after(1500);
 }
@@ -237,7 +237,7 @@ void run(Reason reason, uint8_t failed, void (*cue)()) {
     if (reason != NO_WIFI && millis() - last_activity > idle_ms) {
       Serial.println("portal: idle, leaving setup mode");
       // UNREACHABLE: one more try at the saved Wi-Fi, then straight back here. Otherwise boot normally.
-      boot_store({reason == UNREACHABLE ? uint8_t(settings::FAILS_TO_PORTAL - 1) : uint8_t(0), RUN, 0});
+      boot_store({reason == UNREACHABLE ? uint8_t(settings::FAILS_TO_PORTAL - 1) : uint8_t(0), settings::RUN, 0});
       ESP.restart();
     }
     delay(2);

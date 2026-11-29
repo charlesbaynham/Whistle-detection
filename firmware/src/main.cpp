@@ -1027,7 +1027,7 @@ void setup() {
   // or when the saved Wi-Fi has not come up on several boots in a row.
   const settings::Settings& c = settings::cfg;
   if (manual) portal::run(portal::MANUAL, 0, setup_cue);
-  if (boot_state.mode == settings::SETUP) portal::run(portal::VERIFY, boot_state.failed, setup_cue);
+  if (boot_state.mode == settings::SETUP) portal::run(portal::VERIFY_FAILED, boot_state.failed, setup_cue);
   if (!*c.wifi_ssid) portal::run(portal::NO_WIFI, 0, setup_cue);
   if (boot_state.fails >= settings::FAILS_TO_PORTAL) portal::run(portal::UNREACHABLE, 0, setup_cue);
 

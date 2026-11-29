@@ -55,6 +55,15 @@ the tailnet itself (`ts_connect.sh`; `tailscaled` dies when the container sleeps
 - On the home LAN the board `whistle-echo` has a DHCP reservation (10.0.1.52, in the
   `houseabsolute-openwrt` router config) and DNS name `whistle-echo.ha`. Give new boards one too.
 
+## Stored settings and the setup portal
+
+Wi-Fi, MQTT and server settings saved through the board's setup portal (`firmware/README.md`) live in NVS and
+override `secrets.ini` per field. Neither a USB nor an OTA flash touches NVS (only `pio run -t erase` does), so a
+reflash keeps them, and a `secrets.ini` change only applies to fields never saved in the portal ("Use built-in
+defaults" in the portal clears the overrides). If a flashed board does not show the expected `debug_server` or
+broker, check for a portal override first. A board stuck in setup mode (amber/red breathing LED) is flashable over
+OTA at 192.168.4.1 from a machine joined to its `whistle-echo-setup-xxxx` AP (password = OTA password), or by USB.
+
 ## secrets.ini
 
 The shared copy is the Secret Server entry `whistle_secrets_ini` (base64 of the whole file): fetch it
