@@ -1,6 +1,7 @@
 # Full HA integration and whistle-lab add-on: plan
 
-Status: **proposed**, 29 Nov 2026. Builds on the accepted [ha-integration-plan.md](ha-integration-plan.md) (build steps
+Status: **accepted**, 29 Nov 2026: D1 yes, D2 change the CPU type, D3 add-on first, D4 retire whistle.i once
+the whole job is done. Follow-on: the add-on does OTA flashing. Job cards in ha-workspace `jobs/whistle-*.md`. Builds on the accepted [ha-integration-plan.md](ha-integration-plan.md) (build steps
 5 to 9) and corrects it where the code has moved on. Nothing here is built yet.
 
 ## Where we are
