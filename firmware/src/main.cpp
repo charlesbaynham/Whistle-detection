@@ -9,6 +9,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <Preferences.h>
+#include <PubSubClient.h>
 #include <driver/i2s.h>
 #include <math.h>
 
@@ -17,6 +18,8 @@
 
 #include "detector.h"
 #include "ha_mqtt.h"
+#include "portal.h"
+#include "settings.h"
 
 namespace {
 constexpr int PIN_LED = 27;       // SK6812
@@ -34,9 +37,8 @@ constexpr float PRE_S = 0.25f, POST_S = 0.25f, MAX_CLIP_S = 4.0f;
 constexpr uint32_t HEARTBEAT_MS = 10000;
 constexpr uint32_t DEBUG_TIMEOUT_MS = 10 * 60 * 1000;  // debug mode reverts to normal operation after this
 constexpr int DEBUG_FRAME_SAMPLES = 1024;
-constexpr bool HAVE_WIFI = sizeof(WIFI_SSID) > 1;
-constexpr bool HAVE_SERVER = HAVE_WIFI && sizeof(DEBUG_SERVER) > 1;
-constexpr bool HAVE_NET_TASK = HAVE_SERVER || ha::ENABLED;
+// What is configured, set once by net_init() from settings::cfg.
+bool HAVE_WIFI, HAVE_SERVER, HAVE_NET_TASK;
 
 // ---- ring buffer: int16 at 16 kHz in 32 KB blocks (the heap's largest free block is ~110 KB) ----
 constexpr size_t BLOCK_SAMPLES = 16384;
@@ -223,6 +225,12 @@ bool beep_result_tones(int r) {
 }
 
 // ---- network ----
+// Shared secret for the server's WHISTLE_DEVICE_TOKEN check; empty = none sent.
+const String& device_token_header() {
+  static const String h = *settings::cfg.device_token ? String("X-Whistle-Token: ") + settings::cfg.device_token + "\r\n" : String();
+  return h;
+}
+
 char server_host[64];
 uint16_t server_port = 80;
 bool server_tls = false;
@@ -230,7 +238,7 @@ char host_hdr[80];  // Host header value: the port is left out when it is the sc
 
 // DEBUG_SERVER is host:port, http://host[:port] or https://host[:port] (TLS, port 443 by default).
 void parse_server() {
-  const char* s = DEBUG_SERVER;
+  const char* s = settings::cfg.server;
   if (!strncmp(s, "http://", 7)) s += 7;
   else if (!strncmp(s, "https://", 8)) {
     s += 8;
@@ -305,8 +313,7 @@ WiFiClient* connect_server(WiFiClientSecure& tls, WiFiClient& plain, const char*
 // response body, or "" on failure.
 template <typename F>
 String http_request(const char* method, const char* path, const char* content_type, size_t len, F send) {
-  // Shared secret for the server's WHISTLE_DEVICE_TOKEN check; empty = none sent.
-  static const String token_header = sizeof(DEVICE_TOKEN) > 1 ? String("X-Whistle-Token: " DEVICE_TOKEN "\r\n") : String();
+  const String& token_header = device_token_header();
   WiFiClientSecure tls;
   WiFiClient plain;
   WiFiClient* conn = connect_server(tls, plain, path);
@@ -471,7 +478,7 @@ void pump(uint32_t ms) {
 }
 
 void stream_session(uint32_t gen, uint32_t& cursor, uint32_t& seq) {
-  static const String token_header = sizeof(DEVICE_TOKEN) > 1 ? String("X-Whistle-Token: " DEVICE_TOKEN "\r\n") : String();
+  const String& token_header = device_token_header();
   WiFiClientSecure tls;
   WiFiClient plain;
   WiFiClient* conn = connect_server(tls, plain, "debug stream");
@@ -600,15 +607,19 @@ void enqueue(Job* j) {
 }
 
 void net_init() {
-  if (!HAVE_WIFI) {
-    Serial.println("no WIFI_SSID (secrets.ini missing?): OTA and uploads disabled");
+  const settings::Settings& c = settings::cfg;
+  HAVE_WIFI = *c.wifi_ssid;
+  HAVE_SERVER = HAVE_WIFI && *c.server;
+  if (!HAVE_WIFI) {  // setup() sends us to the portal first, so this is only a backstop
+    Serial.println("no Wi-Fi configured: OTA and uploads disabled");
     return;
   }
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(HOSTNAME);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  WiFi.begin(c.wifi_ssid, c.wifi_password);
   ha::setup();
+  HAVE_NET_TASK = HAVE_SERVER || ha::enabled;
 
   ArduinoOTA.setHostname(HOSTNAME);  // also advertises <HOSTNAME>.local over mDNS
   ArduinoOTA.setPassword(OTA_PASSWORD);
@@ -636,17 +647,29 @@ void net_init() {
 // WIFI_RETRY_MS and finally rebooted at WIFI_REBOOT_MS. The clock runs from boot or from the last time the link was up.
 constexpr uint32_t WIFI_RETRY_MS = 10000, WIFI_REBOOT_MS = 30000;
 
+settings::BootState boot_state;  // loaded by setup(); `fails` counts boots that never joined Wi-Fi
+
 void wifi_watchdog() {
   static uint32_t up_ms = 0;
-  static bool retried = false;
+  static bool retried = false, ever_up = false;
   if (WiFi.status() == WL_CONNECTED) {
     up_ms = millis();
     retried = false;
+    if (!ever_up && boot_state.fails) {
+      boot_state.fails = 0;
+      settings::boot_store(boot_state);
+    }
+    ever_up = true;
     return;
   }
   const uint32_t down = millis() - up_ms;
   if (down > WIFI_REBOOT_MS) {
     Serial.println("wifi: down for 30 s, rebooting");
+    // Never up since boot: after FAILS_TO_PORTAL such boots in a row the next boot opens setup mode.
+    if (!ever_up) {
+      boot_state.fails++;
+      settings::boot_store(boot_state);
+    }
     delay(100);
     ESP.restart();
   }
@@ -654,7 +677,7 @@ void wifi_watchdog() {
     retried = true;
     Serial.println("wifi: down for 10 s, restarting the connection");
     WiFi.disconnect();
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    WiFi.begin(settings::cfg.wifi_ssid, settings::cfg.wifi_password);
   }
 }
 
@@ -666,7 +689,7 @@ void net_poll() {
     ArduinoOTA.begin();
     started = true;
     Serial.printf("wifi up: %s, OTA at %s.local, server %s\n", WiFi.localIP().toString().c_str(), HOSTNAME,
-                  HAVE_SERVER ? DEBUG_SERVER : "(none)");
+                  HAVE_SERVER ? settings::cfg.server : "(none)");
   }
   if (started) ArduinoOTA.handle();
 }
@@ -910,6 +933,74 @@ void led_update(float level_dbfs) {
   }
 }
 
+// ---- setup mode ----
+constexpr uint32_t HOLD_FOR_SETUP_MS = 2000, VERIFY_WIFI_MS = 20000;
+volatile uint8_t last_disconnect_reason = 0;
+
+// True if the button was held from power-up for HOLD_FOR_SETUP_MS (the way into setup with working Wi-Fi).
+bool held_at_boot() {
+  if (!button_down()) return false;
+  for (const uint32_t t0 = millis(); millis() - t0 < HOLD_FOR_SETUP_MS; delay(10)) {
+    if (!button_down()) return false;
+    neopixelWrite(PIN_LED, 40, 40, 40);
+  }
+  return true;
+}
+
+void setup_cue() {
+  static const Tone T[] = {{700, 120}, {0, 60}, {700, 120}, {0, 60}, {1000, 250}};
+  play_tones(T, sizeof T / sizeof *T);
+}
+
+// After the portal saved new settings: checks each, and returns the settings::Field bits of those that failed.
+// Wi-Fi is already being joined by net_init(). A failed Wi-Fi skips the others, which need it.
+uint8_t verify_settings() {
+  using namespace settings;
+  const Settings& c = cfg;
+  uint8_t failed = 0;
+  for (const uint32_t t0 = millis(); WiFi.status() != WL_CONNECTED && millis() - t0 < VERIFY_WIFI_MS; delay(50))
+    neopixelWrite(PIN_LED, millis() / 250 % 2 ? 40 : 0, millis() / 250 % 2 ? 30 : 0, 0);
+  if (WiFi.status() != WL_CONNECTED) {
+    switch (last_disconnect_reason) {
+      case WIFI_REASON_NO_AP_FOUND: failed = F_SSID; break;
+      case WIFI_REASON_AUTH_FAIL:
+      case WIFI_REASON_AUTH_EXPIRE:
+      case WIFI_REASON_HANDSHAKE_TIMEOUT:
+      case WIFI_REASON_MIC_FAILURE: failed = F_WPASS; break;
+      default: failed = F_SSID | F_WPASS;
+    }
+    Serial.printf("verify: wifi FAILED (disconnect reason %u)\n", unsigned(last_disconnect_reason));
+    return failed;
+  }
+  Serial.println("verify: wifi ok");
+  if (*c.mqtt_host) {
+    WiFiClient wc;
+    PubSubClient m(wc);
+    m.setServer(c.mqtt_host, c.mqtt_port);
+    m.setSocketTimeout(5);
+    char id[28];
+    snprintf(id, sizeof id, "whistle_verify_%04x", unsigned(esp_random() & 0xffff));
+    const bool auth = *c.mqtt_user;
+    if (m.connect(id, auth ? c.mqtt_user : nullptr, auth ? c.mqtt_password : nullptr)) {
+      m.disconnect();
+      Serial.println("verify: mqtt ok");
+    } else {
+      const int st = m.state();
+      failed |= (st == MQTT_CONNECT_BAD_CREDENTIALS || st == MQTT_CONNECT_UNAUTHORIZED) ? F_MUSER | F_MPASS : F_MHOST | F_MPORT;
+      Serial.printf("verify: mqtt FAILED (state %d)\n", st);
+    }
+  }
+  if (HAVE_SERVER) {
+    WiFiClient t;
+    if (t.connect(server_host, server_port, 4000)) Serial.println("verify: server ok");
+    else {
+      failed |= F_SERVER;
+      Serial.printf("verify: server FAILED (%s:%u)\n", server_host, unsigned(server_port));
+    }
+  }
+  return failed;
+}
+
 }  // namespace
 
 void setup() {
@@ -918,6 +1009,9 @@ void setup() {
   neopixelWrite(PIN_LED, 0, 0, 16);
   Serial.printf("whistle-fw %s: boot, heap %u free, %u max block\n", GIT_REV, ESP.getFreeHeap(),
                 ESP.getMaxAllocHeap());
+  settings::load();
+  boot_state = settings::boot_load();
+  const bool manual = held_at_boot();
   // Wi-Fi and OTA first, so they get their memory and stay up whatever happens to the audio path.
   net_init();
   ring_init(server_tls ? MIN_FREE_AFTER_TLS : MIN_FREE_AFTER);

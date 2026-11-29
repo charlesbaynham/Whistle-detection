@@ -2,6 +2,7 @@
 // discovery (an event entity, an Identify button, diagnostic sensors) and publishes one event per checked
 // trigger. Wire format: docs/mqtt.md. Runs on the network task.
 #include "ha_mqtt.h"
+#include "settings.h"
 
 #include <PubSubClient.h>
 #include <Preferences.h>
@@ -10,6 +11,8 @@
 #include <time.h>
 
 namespace ha {
+
+bool enabled = false;
 
 std::atomic<bool> identify_requested{false};
 std::atomic<int> feedback{NONE};
@@ -175,14 +178,15 @@ void try_connect() {
   static uint32_t last = 0;
   if (last && millis() - last < RETRY_MS) return;
   last = millis();
-  const bool auth = sizeof(MQTT_USER) > 1;
-  const bool ok = mqtt.connect(uid, auth ? MQTT_USER : nullptr, auth ? MQTT_PASSWORD : nullptr, t_status, 1, true,
+  const settings::Settings& c = settings::cfg;
+  const bool auth = *c.mqtt_user;
+  const bool ok = mqtt.connect(uid, auth ? c.mqtt_user : nullptr, auth ? c.mqtt_password : nullptr, t_status, 1, true,
                                "offline");
   if (!ok) {
-    Serial.printf("mqtt: connect to %s:%d failed, state %d\n", MQTT_HOST, MQTT_PORT, mqtt.state());
+    Serial.printf("mqtt: connect to %s:%d failed, state %d\n", c.mqtt_host, c.mqtt_port, mqtt.state());
     return;
   }
-  Serial.printf("mqtt: connected to %s:%d as %s\n", MQTT_HOST, MQTT_PORT, uid);
+  Serial.printf("mqtt: connected to %s:%d as %s\n", c.mqtt_host, c.mqtt_port, uid);
   mqtt.publish(t_status, "online", true);
   mqtt.subscribe(t_cmd, 1);
   mqtt.subscribe(t_feedback, 1);
@@ -193,7 +197,8 @@ void try_connect() {
 }  // namespace
 
 void setup() {
-  if (!ENABLED) return;
+  enabled = *settings::cfg.wifi_ssid && *settings::cfg.mqtt_host;
+  if (!enabled) return;
   uint8_t mac[6];
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
   snprintf(node, sizeof node, "%02x%02x%02x", mac[3], mac[4], mac[5]);
@@ -208,17 +213,17 @@ void setup() {
   snprintf(t_debug, sizeof t_debug, "%s/debug", base);
   boot_nonce = esp_random() & 0xffff;
   load_types();
-  mqtt.setServer(MQTT_HOST, MQTT_PORT);
+  mqtt.setServer(settings::cfg.mqtt_host, settings::cfg.mqtt_port);
   mqtt.setBufferSize(BUF);
   mqtt.setKeepAlive(30);       // the network task can block for ~10 s in an HTTP upload
   mqtt.setSocketTimeout(5);
   mqtt.setCallback(on_message);
   configTime(0, 0, "pool.ntp.org");  // for detection timestamps
-  Serial.printf("mqtt: node %s, broker %s:%d\n", node, MQTT_HOST, MQTT_PORT);
+  Serial.printf("mqtt: node %s, broker %s:%d\n", node, settings::cfg.mqtt_host, settings::cfg.mqtt_port);
 }
 
 void poll() {
-  if (!ENABLED || WiFi.status() != WL_CONNECTED) return;
+  if (!enabled || WiFi.status() != WL_CONNECTED) return;
   if (!mqtt.connected()) try_connect();
   mqtt.loop();
   const int dbg = debug_active.load();
@@ -232,7 +237,7 @@ void poll() {
 
 bool awaiting_feedback() { return *pending_id; }
 
-bool connected() { return ENABLED && mqtt.connected(); }
+bool connected() { return enabled && mqtt.connected(); }
 
 void publish_detection(const Detection& d) {
   if (!connected()) {
