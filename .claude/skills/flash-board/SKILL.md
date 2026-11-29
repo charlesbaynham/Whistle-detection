@@ -45,7 +45,7 @@ checks the HMAC, freshly clones this repo at the pushed commit and runs that com
 procedure is whatever is in the repo. The script skips unless `firmware/` changed (vs. the last tree it flashed, else vs.
 the push's `BEFORE_SHA`), takes the same lock as `flash.sh`, builds, uploads (one retry) and records the flashed tree.
 It does not verify the heartbeat: check `GET http://10.0.2.14:8080/status` (LAN), the log `/var/log/flasher/<sha>.log` on
-the flasher, or run `scripts/flash.sh --no-verify`-free afterwards. Secrets come from `/var/lib/homelab-infra/flasher/` on
+the flasher, or run `scripts/flash.sh` afterwards (it verifies the heartbeat). Secrets come from `/var/lib/homelab-infra/flasher/` on
 the Proxmox host (`bin/seed-flasher-secret.sh`, homelab-infra); re-seed `secrets.ini` there whenever it changes.
 Don't hand-flash a different build while a push is in flight; the lock only serialises uploads.
 
