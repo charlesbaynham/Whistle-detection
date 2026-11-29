@@ -143,3 +143,18 @@ def test_device_token(client, monkeypatch):
     assert client.post("/api/device/heartbeat", json=hb, headers={"X-Whistle-Token": "nope"}).status_code == 401
     assert client.post("/api/device/heartbeat", json=hb, headers={"X-Whistle-Token": "s3cret"}).status_code == 200
     assert client.get("/health").status_code == 200  # only the device endpoints are gated
+
+
+def test_ui_client_gate(tmp_path, monkeypatch):
+    monkeypatch.setenv("WHISTLE_DATA_DIR", str(tmp_path))
+    import whistle_lab.app as appmod
+
+    monkeypatch.setattr(appmod, "UI_CLIENT", "172.30.32.2")
+    lan = TestClient(appmod.app)  # client host "testclient"
+    assert lan.get("/api/datasets").status_code == 403
+    assert lan.get("/").status_code == 403
+    assert lan.get("/health").status_code == 200
+    assert lan.post("/api/device/heartbeat", json={"host": "x"}).status_code == 200
+
+    ingress = TestClient(appmod.app, client=("172.30.32.2", 50000))
+    assert ingress.get("/api/datasets").status_code == 200

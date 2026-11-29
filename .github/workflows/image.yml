@@ -2,7 +2,8 @@ name: Image
 
 # A green push to main publishes :main, which the whistle guest (homelab-infra,
 # whistle/whistle.nix) polls every two minutes and redeploys on. Pull requests
-# build the image but never publish it.
+# build the image but never publish it. The HA add-on image (Dockerfile target
+# `addon`) is published as :<addon/config.yaml version> when that tag is new.
 on:
   push:
     branches: [main]
@@ -41,3 +42,25 @@ jobs:
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Add-on version
+        id: addon
+        run: |
+          v=$(sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' addon/config.yaml)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if docker manifest inspect ghcr.io/charlesbaynham/whistle-detection:$v >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/build-push-action@v6
+        if: steps.addon.outputs.exists != 'true'
+        with:
+          context: .
+          target: addon
+          push: ${{ github.event_name == 'push' }}
+          build-args: GIT_SHA=${{ github.sha }}
+          tags: ghcr.io/charlesbaynham/whistle-detection:${{ steps.addon.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            io.hass.type=addon
+            io.hass.version=${{ steps.addon.outputs.version }}
+            io.hass.arch=amd64
+          cache-from: type=gha
