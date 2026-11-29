@@ -211,14 +211,15 @@ bool beep(const int* freqs, int n) {
 }
 
 // The verdict on a trigger. With HA, a detection's verdict is HA's `feedback` (docs/mqtt.md).
-enum Result : int { FAILED = -1, NONE = 0, DETECTED = 1, NO_ACTION = 2 };
+enum Result : int { SERVER_ERROR = -2, FAILED = -1, NONE = 0, DETECTED = 1, NO_ACTION = 2 };
 
-// Three rising: detected (and HA acted). Two flat: HA has nothing set up for it. FAILED (rejected, upload
-// failed, or HA didn't answer) is silent: LED only.
+// Three rising: detected (and HA acted). Two flat: HA has nothing set up for it. Three low falling:
+// SERVER_ERROR, the whistle-lab check itself failed (no Wi-Fi, connect error, timeout, non-200). FAILED (rejected
+// by the server, or HA didn't answer) is silent: LED only.
 bool beep_result_tones(int r) {
-  static const int UP[] = {1200, 1600, 2100}, FLAT[] = {1400, 1400};
+  static const int UP[] = {1200, 1600, 2100}, FLAT[] = {1400, 1400}, ERR[] = {600, 450, 300};
   if (r == FAILED) return true;
-  return r == DETECTED ? beep(UP, 3) : beep(FLAT, 2);
+  return r == DETECTED ? beep(UP, 3) : r == SERVER_ERROR ? beep(ERR, 3) : beep(FLAT, 2);
 }
 
 // ---- network ----
@@ -584,7 +585,7 @@ void net_task(void*) {
         led_result_ms = millis();
       }
       // A published detection is beeped when HA's feedback arrives (or doesn't).
-      if (!ok) beep_result = FAILED;
+      if (!ok) beep_result = SERVER_ERROR;
       else if (!ha::awaiting_feedback()) beep_result = led_result.load();
     }
     delete j;
@@ -922,7 +923,7 @@ void loop() {
     led_result_ms = millis();
     neopixelWrite(PIN_LED, r == DETECTED ? 0 : 64, r == DETECTED ? 64 : r == NO_ACTION ? 32 : 0, 0);
     audio_ok = beep_result_tones(r);
-    Serial.printf("beep: %s%s\n", r == DETECTED ? "success" : r == NO_ACTION ? "no action" : "failure",
+    Serial.printf("beep: %s%s\n", r == DETECTED ? "success" : r == NO_ACTION ? "no action" : r == SERVER_ERROR ? "server error" : "failure",
                   audio_ok ? "" : ", mic did not restart");
     led_result_ms = millis();  // hold the colour for its full time after the beeps
     last_read = millis();
