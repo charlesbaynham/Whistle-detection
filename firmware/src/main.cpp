@@ -222,6 +222,15 @@ bool beep_result_tones(int r) {
   return r == DETECTED ? beep(UP, 3) : r == SERVER_ERROR ? beep(ERR, 3) : beep(FLAT, 2);
 }
 
+// Debug aid: the Nokia tune (an octave up, for the little speaker) on every boot, so a reboot is audible, e.g. after
+// the Wi-Fi watchdog fires. Set BOOT_JINGLE false (or delete this and its call in setup()) to silence it.
+constexpr bool BOOT_JINGLE = true;
+void boot_jingle() {
+  static const Tone NOKIA[] = {{1319, 90}, {1175, 90}, {740, 180}, {831, 180}, {1109, 90}, {988, 90}, {587, 180},
+                               {659, 180}, {988, 90},  {880, 90},  {554, 180}, {659, 180}, {880, 360}};
+  play_tones(NOKIA, sizeof NOKIA / sizeof *NOKIA);  // mic isn't installed yet at this point in setup()
+}
+
 // ---- network ----
 char server_host[64];
 uint16_t server_port = 80;
@@ -891,6 +900,7 @@ void setup() {
   neopixelWrite(PIN_LED, 0, 0, 16);
   Serial.printf("whistle-fw %s: boot, heap %u free, %u max block\n", GIT_REV, ESP.getFreeHeap(),
                 ESP.getMaxAllocHeap());
+  if (BOOT_JINGLE) boot_jingle();  // regardless of Wi-Fi state; the mic isn't up yet
   // Wi-Fi and OTA first, so they get their memory and stay up whatever happens to the audio path.
   net_init();
   ring_init(server_tls ? MIN_FREE_AFTER_TLS : MIN_FREE_AFTER);
