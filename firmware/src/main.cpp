@@ -640,10 +640,37 @@ void net_init() {
   }
 }
 
-// Starts OTA (and mDNS) the first time the link comes up. Wi-Fi auto-reconnects after that.
+// Starts OTA (and mDNS) the first time the link comes up. Wi-Fi auto-reconnects after that, but that has been seen
+// to wedge for good (board stayed powered, never rejoined), so a link that stays down is retried at
+// WIFI_RETRY_MS and finally rebooted at WIFI_REBOOT_MS. The clock runs from boot or from the last time the link was up.
+constexpr uint32_t WIFI_RETRY_MS = 10000, WIFI_REBOOT_MS = 30000;
+
+void wifi_watchdog() {
+  static uint32_t up_ms = 0;
+  static bool retried = false;
+  if (WiFi.status() == WL_CONNECTED) {
+    up_ms = millis();
+    retried = false;
+    return;
+  }
+  const uint32_t down = millis() - up_ms;
+  if (down > WIFI_REBOOT_MS) {
+    Serial.println("wifi: down for 30 s, rebooting");
+    delay(100);
+    ESP.restart();
+  }
+  if (down > WIFI_RETRY_MS && !retried) {
+    retried = true;
+    Serial.println("wifi: down for 10 s, restarting the connection");
+    WiFi.disconnect();
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  }
+}
+
 void net_poll() {
   static bool started = false;
   if (!HAVE_WIFI) return;
+  wifi_watchdog();
   if (!started && WiFi.status() == WL_CONNECTED) {
     ArduinoOTA.begin();
     started = true;
