@@ -37,6 +37,18 @@ the tailnet itself (`ts_connect.sh`; `tailscaled` dies when the container sleeps
 - The firmware's `fw` rev comes from `$GIT_REV` (set by the script, the flasher has no `.git`), else from git.
 - Verified 2026-11-28: build + OTA + heartbeat check `FLASH OK` in 70 s (incremental) from a cloud session.
 
+## Automatic flash on push to main
+
+A merge or push to `main` flashes the board with no session involved. GitHub's push webhook goes to
+`https://flasher.houseabsolute.co.uk/hook`; the listener on the flasher (homelab-infra `flasher/hook.py`, a thin stub)
+checks the HMAC, freshly clones this repo at the pushed commit and runs that commit's **`scripts/ci-flash.sh`**, so the
+procedure is whatever is in the repo. The script skips unless `firmware/` changed (vs. the last tree it flashed, else vs.
+the push's `BEFORE_SHA`), takes the same lock as `flash.sh`, builds, uploads (one retry) and records the flashed tree.
+It does not verify the heartbeat: check `GET http://10.0.2.14:8080/status` (LAN), the log `/var/log/flasher/<sha>.log` on
+the flasher, or run `scripts/flash.sh` afterwards (it verifies the heartbeat). Secrets come from `/var/lib/homelab-infra/flasher/` on
+the Proxmox host (`bin/seed-flasher-secret.sh`, homelab-infra); re-seed `secrets.ini` there whenever it changes.
+Don't hand-flash a different build while a push is in flight; the lock only serialises uploads.
+
 ## Where else it can run
 
 - **Cloud session, USB:** impossible. Ask the user, or start a Remote Control session on a machine with the board on USB.
