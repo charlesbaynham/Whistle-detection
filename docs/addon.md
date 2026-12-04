@@ -1,0 +1,29 @@
+# whistle-lab as a Home Assistant add-on
+
+The server (recorder, detector, device endpoints) packaged for HA OS. Plan and rationale:
+[full-integration-plan.md](full-integration-plan.md).
+
+## Install
+
+Settings → Add-ons → Add-on store → ⋮ → Repositories → add `https://github.com/charlesbaynham/Whistle-detection`.
+Install **Whistle lab**, set `device_token` (must match the nodes' `device_token` in `secrets.ini`; empty = open),
+start it. The UI appears in the sidebar as **Whistle** (Ingress, behind HA login).
+
+Needs an x86-64-v2 CPU (numpy). On VM 103 that is the `x86-64-v2-AES` CPU type.
+
+## Ports and access
+
+- Ingress: the full UI and API, only from the Supervisor's ingress proxy (`172.30.32.2`).
+- Host port 8000: `/api/device/*` and `/health` only, for the nodes (`debug_server = <HA IP>:8000`). Every other
+  path is refused there (`WHISTLE_UI_CLIENT` in [the Dockerfile](../Dockerfile)).
+
+## Data
+
+`/data/whistle/<dataset>/` (same layout as `$WHISTLE_DATA_DIR` on the standalone server), included in HA backups
+except `device-debug` (debug-stream audio).
+
+## Releasing
+
+The image is `ghcr.io/charlesbaynham/whistle-detection:<version>`, built from the Dockerfile's `addon` target by
+CI on `main` when `version` in [addon/config.yaml](../addon/config.yaml) has no image yet. Bump `version` to
+release; HA then offers the update. An existing version tag is never overwritten.
