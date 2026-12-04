@@ -119,9 +119,8 @@ pio device monitor
 
 `atom-echo-public` builds with no secrets at all (empty defaults, OTA password `changeme`), whether or not
 `secrets.ini` exists; it is the image CI builds for release. It only works on a board whose NVS is already pinned
-(flash any `atom-echo` build once first); a blank board boots into the setup portal. Upload it by OTA with the board's
-own address and password: `pio run -e atom-echo-public -t upload --upload-port <ip-or-host> --upload-protocol espota
---upload-flag=--auth=<ota password>`.
+(flash any `atom-echo` build once first); a blank board boots into the setup portal. Upload it by OTA with `pio run -e atom-echo-public-ota -t upload` (target and password from `secrets.ini`; add
+`--upload-port <ip>` for another board).
 Without `secrets.ini`, `atom-echo` builds the same empty defaults.
 The partition table (`min_spiffs`, two 1.9 MB app slots) can only change over USB.
 
