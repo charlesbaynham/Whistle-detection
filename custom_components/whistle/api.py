@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 import aiohttp
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from yarl import URL
 
 TIMEOUT = aiohttp.ClientTimeout(total=5)
 
@@ -17,18 +19,46 @@ class InvalidAuth(WhistleApiError):
     pass
 
 
+class NotFound(WhistleApiError):
+    pass
+
+
+class Conflict(WhistleApiError):
+    pass
+
+
+RAISES = {401: InvalidAuth, 403: InvalidAuth, 404: NotFound, 409: Conflict}
+
+
 class WhistleApi:
-    def __init__(self, hass: HomeAssistant, url: str, token: str):
+    def __init__(self, hass: HomeAssistant, url: str, token: str, dataset: str = "default"):
         self.session = async_get_clientsession(hass)
         self.url = url.rstrip("/")
         self.headers = {"Authorization": f"Bearer {token}"}
+        self.dataset = dataset
 
-    async def status(self) -> dict[str, Any]:
+    async def _request(self, method: str, path: str, **kwargs: Any) -> Any:
         try:
-            async with self.session.get(f"{self.url}/api/status", headers=self.headers, timeout=TIMEOUT) as r:
-                if r.status in (401, 403):
-                    raise InvalidAuth
+            async with self.session.request(method, URL(self.url + path, encoded=True), headers=self.headers,
+                                            timeout=TIMEOUT, **kwargs) as r:
+                if r.status in RAISES:
+                    raise RAISES[r.status]
                 r.raise_for_status()
                 return await r.json()
         except (aiohttp.ClientError, TimeoutError, ValueError) as e:
             raise WhistleApiError(str(e)) from e
+
+    def _label_path(self, label: str) -> str:
+        return f"/api/labels/{quote(self.dataset, safe='')}/{quote(label, safe='')}"
+
+    async def status(self) -> dict[str, Any]:
+        return await self._request("GET", "/api/status")
+
+    async def patterns(self) -> list[dict[str, Any]]:
+        return await self._request("GET", f"/api/patterns?dataset={quote(self.dataset, safe='')}")
+
+    async def rename_label(self, label: str, new: str) -> dict[str, Any]:
+        return await self._request("PATCH", self._label_path(label), json={"label": new})
+
+    async def delete_label(self, label: str) -> None:
+        await self._request("DELETE", self._label_path(label))

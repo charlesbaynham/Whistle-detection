@@ -9,21 +9,26 @@ import time
 from collections import deque
 from dataclasses import dataclass
 
+import voluptuous as vol
 from homeassistant.components import mqtt
 from homeassistant.components.automation import DATA_COMPONENT as AUTOMATIONS
 from homeassistant.components.automation import automations_with_entity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.typing import ConfigType
 
+from .api import Conflict, NotFound, WhistleApiError
 from .const import (
     CONF_COLLECT_S,
     CONF_CONFIDENT_DB,
+    CONF_LABEL,
     CONF_MATCH_S,
     CONF_MAX_AGE_S,
     CONF_URL,
@@ -41,6 +46,7 @@ from .coordinator import ServerCoordinator
 from .dedup import Detection, Group, Grouper, Verdict
 
 _LOGGER = logging.getLogger(__name__)
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.EVENT, Platform.BINARY_SENSOR, Platform.SENSOR]
 
 type WhistleConfigEntry = ConfigEntry[WhistleHub]
@@ -59,6 +65,7 @@ class WhistleHub:
     def __init__(self, hass: HomeAssistant, entry: WhistleConfigEntry):
         self.hass = hass
         self.opt = {**DEFAULTS, **entry.options}
+        self.loaded = (dict(entry.data), dict(entry.options))
         self.grouper = Grouper(self.opt[CONF_MATCH_S], self.opt[CONF_COLLECT_S], self.opt[CONF_CONFIDENT_DB])
         self.online: set[str] = set()
         self.seen: deque[tuple[str, str]] = deque(maxlen=256)
@@ -133,13 +140,55 @@ class WhistleHub:
             await mqtt.async_publish(self.hass, f"whistle/{d.node}/feedback", payload, qos=1)
 
 
+def _hub(hass: HomeAssistant) -> WhistleHub:
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if not entries:
+        raise ServiceValidationError("Whistle is not set up")
+    return entries[0].runtime_data
+
+
+def _server(hass: HomeAssistant) -> ServerCoordinator:
+    if (server := _hub(hass).server) is None:
+        raise ServiceValidationError("No whistle-lab server is configured")
+    return server
+
+
+async def _on_server_call(call: ServiceCall, action) -> None:
+    try:
+        await action(_server(call.hass))
+    except NotFound as e:
+        raise ServiceValidationError(f"No pattern {call.data['pattern']!r}") from e
+    except Conflict as e:
+        raise ServiceValidationError(f"A pattern named {call.data[CONF_LABEL]!r} already exists") from e
+    except WhistleApiError as e:
+        raise HomeAssistantError(f"whistle-lab server: {e}") from e
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    async def rename_pattern(call: ServiceCall) -> None:
+        await _on_server_call(call, lambda s: s.async_rename(call.data["pattern"], call.data[CONF_LABEL].strip()))
+
+    async def delete_pattern(call: ServiceCall) -> None:
+        await _on_server_call(call, lambda s: s.async_delete(call.data["pattern"]))
+
+    async def identify(call: ServiceCall) -> None:
+        await mqtt.async_publish(hass, f"whistle/{call.data['node']}/cmd", '{"cmd":"identify"}', qos=1)
+
+    pattern = {vol.Required("pattern"): cv.string}
+    hass.services.async_register(DOMAIN, "rename_pattern", rename_pattern,
+                                 vol.Schema({**pattern, vol.Required(CONF_LABEL): cv.string}))
+    hass.services.async_register(DOMAIN, "delete_pattern", delete_pattern, vol.Schema(pattern))
+    hass.services.async_register(DOMAIN, "identify", identify, vol.Schema({vol.Required("node"): cv.string}))
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: WhistleConfigEntry) -> bool:
     if not await mqtt.async_wait_for_mqtt_client(hass):
         raise ConfigEntryNotReady("MQTT is not available")
     entry.runtime_data = WhistleHub(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await entry.runtime_data.async_start(entry)
-    entry.async_on_unload(entry.add_update_listener(_reload))
+    entry.async_on_unload(entry.add_update_listener(_on_entry_updated))
     if server := entry.runtime_data.server:
         await server.async_refresh()
     else:
@@ -147,8 +196,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: WhistleConfigEntry) -> b
     return True
 
 
-async def _reload(hass: HomeAssistant, entry: WhistleConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
+async def _on_entry_updated(hass: HomeAssistant, entry: WhistleConfigEntry) -> None:
+    """Options and server settings need a reload; a subentry change is a pattern the user deleted or renamed."""
+    hub = entry.runtime_data
+    if (dict(entry.data), dict(entry.options)) != hub.loaded:
+        await hass.config_entries.async_reload(entry.entry_id)
+    elif hub.server:
+        try:
+            await hub.server.async_delete_unmirrored()
+        except WhistleApiError as e:
+            _LOGGER.warning("Could not delete pattern on the server: %s", e)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: WhistleConfigEntry) -> bool:

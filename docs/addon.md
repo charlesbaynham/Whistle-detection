@@ -24,7 +24,9 @@ it as `WHISTLE_API_TOKEN`. A client sending `Authorization: Bearer <token>` may 
 address (the UI itself still only through Ingress). It also POSTs `{service: whistle, config: {host, port, api_token}}`
 to the Supervisor's `/discovery` on every start (failures are logged, never fatal), which makes HA offer the
 integration, or update the URL and token of an existing entry. `GET /api/status` returns `version`, `patterns_etag`
-(hash of the `default` dataset's templates) and `n_patterns`; the integration polls it.
+(hash of the `default` dataset's templates) and `n_patterns`; the integration polls it, and fetches `GET /api/patterns`
+(templates + `slug` + `n_recordings`) when the etag changes. `PATCH /api/labels/<dataset>/<label>` (`{"label": new}`)
+relabels every recording (409 if the new label exists); `DELETE` moves them to the `trash` dataset, never erasing.
 
 ## Data
 

@@ -1,0 +1,26 @@
+rename_pattern:
+  fields:
+    pattern:
+      required: true
+      example: high_low_high
+      selector:
+        text:
+    label:
+      required: true
+      example: Doorbell
+      selector:
+        text:
+delete_pattern:
+  fields:
+    pattern:
+      required: true
+      example: high_low_high
+      selector:
+        text:
+identify:
+  fields:
+    node:
+      required: true
+      example: f00001
+      selector:
+        text:

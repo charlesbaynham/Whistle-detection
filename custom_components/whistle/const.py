@@ -6,6 +6,8 @@ CONF_API_TOKEN = "api_token"
 POLL_S = 30
 FAILURES_BEFORE_ISSUE = 3
 ISSUE_SERVER_UNREACHABLE = "server_unreachable"
+SUBENTRY_PATTERN = "pattern"
+CONF_LABEL = "label"
 
 TOPIC_STATUS = "whistle/+/status"
 TOPIC_DETECTION = "whistle/+/detection"

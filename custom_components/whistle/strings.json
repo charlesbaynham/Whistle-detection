@@ -25,6 +25,34 @@
     "abort": {
       "already_configured": "Already set up.",
       "reconfigure_successful": "Server updated."
+    },
+    "subentries": {
+      "pattern": {
+        "initiate_flow": {
+          "user": "Add pattern",
+          "reconfigure": "Rename pattern"
+        },
+        "entry_type": "Whistle pattern",
+        "step": {
+          "reconfigure": {
+            "title": "Rename pattern",
+            "description": "The pattern is renamed on the whistle-lab server too. Its event type changes with the name.",
+            "data": {
+              "label": "Name"
+            }
+          }
+        },
+        "error": {
+          "label_exists": "A pattern with this name already exists.",
+          "cannot_connect": "Could not reach the whistle-lab server."
+        },
+        "abort": {
+          "learn_in_panel": "New patterns are recorded in the Whistle panel (coming soon); they then appear here.",
+          "no_server": "No whistle-lab server is configured.",
+          "pattern_gone": "This pattern no longer exists on the server.",
+          "reconfigure_successful": "Pattern renamed."
+        }
+      }
     }
   },
   "options": {
@@ -42,16 +70,56 @@
   },
   "entity": {
     "binary_sensor": {
-      "server_connected": {"name": "Server connected"}
+      "server_connected": {
+        "name": "Server connected"
+      }
     },
     "sensor": {
-      "server_version": {"name": "Server version"}
+      "server_version": {
+        "name": "Server version"
+      }
     }
   },
   "issues": {
     "server_unreachable": {
       "title": "Whistle server unreachable",
       "description": "The whistle-lab server at {url} has not answered for several checks. Whistles are still deduplicated and fired, but pattern features need the server. Check that the Whistle lab add-on is running."
+    }
+  },
+  "services": {
+    "rename_pattern": {
+      "name": "Rename pattern",
+      "description": "Rename a pattern in the library; its event type changes to match.",
+      "fields": {
+        "pattern": {
+          "name": "Pattern",
+          "description": "The pattern's event type (slug), as in event.whistle."
+        },
+        "label": {
+          "name": "New name",
+          "description": "The new label."
+        }
+      }
+    },
+    "delete_pattern": {
+      "name": "Delete pattern",
+      "description": "Remove a pattern from the library. Its recordings move to the server's trash dataset, not erased.",
+      "fields": {
+        "pattern": {
+          "name": "Pattern",
+          "description": "The pattern's event type (slug), as in event.whistle."
+        }
+      }
+    },
+    "identify": {
+      "name": "Identify node",
+      "description": "Make a node beep and flash its LED for a few seconds.",
+      "fields": {
+        "node": {
+          "name": "Node",
+          "description": "The node id, e.g. f00001 (the middle part of its whistle/<node>/ topics)."
+        }
+      }
     }
   }
 }
