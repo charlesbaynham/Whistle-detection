@@ -121,3 +121,32 @@ Steps 1 to 5 are enough to add patterns from HA by recording on the phone page; 
 - **D2**: change VM 103's CPU type (one HA reboot), or pin numpy < 2.4? (recommend CPU type)
 - **D3**: add-on first (recommended) or integration first with a firewall hole to CT 131?
 - **D4**: after migration, is whistle.i (and the SSO route) retired, or kept as a read-only mirror? (recommend retire)
+
+## Build plan for steps 3 to 7 (4 Dec 2026)
+
+Checked against HA 2026.2.3 (the version `tests_ha` pins). Findings that shape it:
+
+- Nothing posts Supervisor discovery yet: `run.sh` must `POST http://supervisor/discovery` (allowed because
+  `discovery: [whistle]` is declared).
+- HA core reaches the add-on at `http://<slug-with-dashes>:8000` from `172.30.32.1`, which `app.py`'s middleware
+  refuses. Fix: an add-on API bearer token (`/data/api_token`), sent in the discovery payload.
+- CI-built firmware has no secrets, and `settings::save()` drops NVS keys equal to the compiled defaults, so a
+  `secrets.ini` board has empty NVS. Settings must be pinned into NVS before HTTP OTA (7a).
+- Server errors must never block MQTT dedup (no `ConfigEntryNotReady` on server failure).
+
+| PR | Scope |
+| --- | --- |
+| 3a | Server: API bearer token, `GET /api/status` (version, patterns etag), discovery POST from `run.sh` |
+| 3b | Integration: `async_step_hassio` + manual URL/token, aiohttp client, coordinator, connectivity/version entities on a "Whistle" service device, `server_unreachable` repair |
+| 4a | Server: `GET /api/patterns`, `PATCH`/`DELETE /api/labels/{dataset}/{label}` (delete moves to `trash`) |
+| 4b | Integration: patterns as config subentries mirrored both ways (no sync loop), rename via reconfigure, services, `event_types` from library |
+| 5 | Device triggers on the Whistle device: `heard` / pattern slug, optional area, via a `whistle_heard` bus event |
+| 6a | Server learn session: takes from the node's device clips, leave-one-out agreement, closeness to existing templates, false-alarm replay |
+| 6b | Firmware `learn_start`/`learn_stop` cmds, LED/beep prompts (hardware check) |
+| 6c | "Add pattern" subentry flow with progress step and review (spike progress-in-subentry first) |
+| 7a | Firmware: pin settings into NVS, OTA password and hostname in NVS (hardware check) |
+| 7b | CI publishes secret-free firmware as GitHub Release assets; add-on caches and serves them |
+| 7c | Firmware HTTP-pull OTA (`cmd: ota`, sha256 while streaming, progress topic, rollback) (hardware check) |
+| 7d | Integration `update` entity per node |
+
+Decisions: D5 secret-free firmware + NVS config + public release binaries; D6 delete = move to `trash`.
