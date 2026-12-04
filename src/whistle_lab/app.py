@@ -64,6 +64,19 @@ VERSION = _version()
 
 app = FastAPI(title="whistle-lab")
 
+UI_CLIENT = os.environ.get("WHISTLE_UI_CLIENT", "")
+LAN_PATHS = ("/api/device/", "/health")
+
+
+@app.middleware("http")
+async def lan_port_serves_devices_only(request: Request, call_next):
+    """In the HA add-on the UI is reached only through Ingress (HA-authenticated, from WHISTLE_UI_CLIENT); the
+    same port is open on the LAN for the nodes, so everything else is refused from any other address."""
+    client = request.client.host if request.client else ""
+    if UI_CLIENT and client != UI_CLIENT and not request.url.path.startswith(LAN_PATHS):
+        return PlainTextResponse("whistle-lab UI is only served through Home Assistant", status_code=403)
+    return await call_next(request)
+
 
 @app.get("/api/version")
 def version():

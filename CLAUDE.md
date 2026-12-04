@@ -27,6 +27,7 @@ False-positive rejection is the priority.
   `scripts/flash.sh`** (OTA via the flasher container, verifies the reboot; first run in a session needs the 3 secret
   fetches it tells you about; see `flash-board`). Don't hand-roll flashing steps. Never claim a firmware change works on hardware until it has been flashed
   and its serial output or behaviour checked.
+- Merging firmware changes to `main` flashes the board automatically (webhook on the flasher runs `scripts/ci-flash.sh`; see `flash-board`).
 - Secrets (Wi-Fi, OTA password) live in `firmware/secrets.ini`, which is gitignored. Never commit it.
   Fetch it with the Secret Server's `get_whistle_secrets_ini` (see `flash-board`).
 

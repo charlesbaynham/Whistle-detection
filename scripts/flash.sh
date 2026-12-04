@@ -108,7 +108,7 @@ log "build + upload (about 2-4 min)"
 fssh "rm -f $RDIR/ota.log; cat > $RDIR/run.sh" <<RUN
 cd $RDIR/firmware; export PATH=/root/.local/bin:\$PATH GIT_REV=$REV
 for try in 1 2; do
-  pio run -e atom-echo-ota -t upload --upload-port $BOARD_IP >> $RDIR/ota.log 2>&1; rc=\$?
+  flock /run/lock/flasher-ota.lock pio run -e atom-echo-ota -t upload --upload-port $BOARD_IP >> $RDIR/ota.log 2>&1; rc=\$?
   [ \$rc = 0 ] && break; echo "--- attempt \$try failed (\$rc)" >> $RDIR/ota.log; sleep 5
 done
 rm -f secrets.ini; echo EXIT=\$rc >> $RDIR/ota.log

@@ -1,0 +1,26 @@
+name: Whistle lab
+version: "0.1.0"
+slug: whistle_lab
+description: Re-checks whistle node triggers, stores recordings and patterns; recorder and analysis UI.
+url: https://github.com/charlesbaynham/Whistle-detection/blob/main/docs/addon.md
+arch:
+  - amd64
+image: ghcr.io/charlesbaynham/whistle-detection
+startup: application
+boot: auto
+ingress: true
+ingress_port: 8000
+panel_icon: mdi:whistle
+panel_title: Whistle
+ports:
+  8000/tcp: 8000
+ports_description:
+  8000/tcp: Node uploads (device endpoints only; the UI is refused here)
+discovery:
+  - whistle
+options:
+  device_token: ""
+schema:
+  device_token: password?
+backup_exclude:
+  - whistle/device-debug
