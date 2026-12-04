@@ -149,4 +149,4 @@ Checked against HA 2026.2.3 (the version `tests_ha` pins). Findings that shape i
 | 7c | Firmware HTTP-pull OTA (`cmd: ota`, sha256 while streaming, progress topic, rollback) (hardware check) |
 | 7d | Integration `update` entity per node |
 
-Decisions: D5 secret-free firmware + NVS config + public release binaries; D6 delete = move to `trash`.
+Decisions: **D5 accepted** (Charles, 4 Dec 2026): secret-free firmware, per-node settings in NVS, public GitHub Release binaries. D6 (default unless Charles objects): delete = move to `trash`.
