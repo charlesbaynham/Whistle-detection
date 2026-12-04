@@ -47,7 +47,7 @@ the push's `BEFORE_SHA`), takes the same lock as `flash.sh`, builds, uploads (on
 It does not verify the heartbeat: check `GET http://10.0.2.14:8080/status` (LAN), the log `/var/log/flasher/<sha>.log` on
 the flasher, or run `scripts/flash.sh` afterwards (it verifies the heartbeat). Secrets come from `/var/lib/homelab-infra/flasher/` on
 the Proxmox host (`bin/seed-flasher-secret.sh`, homelab-infra); re-seed `secrets.ini` there whenever it changes.
-Live since 2026-12-04 (webhook added, ping answered 200). Don't hand-flash a different build while a push is in flight; the lock only serialises uploads.
+Live since 2026-12-04 (webhook added, ping answered 200; the listener accepts both JSON and form-encoded payloads). Don't hand-flash a different build while a push is in flight; the lock only serialises uploads.
 
 ## Where else it can run
 
