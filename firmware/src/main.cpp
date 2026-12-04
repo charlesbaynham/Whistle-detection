@@ -3,7 +3,7 @@
 // server (DEBUG_SERVER), which re-checks it with the full detector and replies with a verdict. Heartbeats go to
 // the same server every 10 s. Debug mode (HA switch, docs/debug-stream.md): detection off, all audio streamed to the
 // server for DEBUG_TIMEOUT_MS. With MQTT_HOST set, checked triggers and heartbeats also go to Home Assistant over
-// MQTT (ha_mqtt.cpp, docs/mqtt.md). Also joins Wi-Fi and accepts ArduinoOTA uploads.
+// MQTT (ha_mqtt.cpp, docs/mqtt.md). Also joins Wi-Fi and accepts ArduinoOTA uploads (and is flashed automatically when firmware/ changes on main).
 #include <Arduino.h>
 #include <ArduinoOTA.h>
 #include <WiFi.h>
