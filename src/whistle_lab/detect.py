@@ -30,6 +30,27 @@ def _num(v):
     return v if np.isfinite(v) else None
 
 
+def template_of(evs: list):
+    """One template from events (lists of notes) of the same pattern, or None without two events of one length."""
+    k, count = Counter(map(len, evs)).most_common(1)[0]
+    if count < 2:
+        return None
+    evs = [ev for ev in evs if len(ev) == k]
+    return dict(
+        steps=np.median([notes.intervals(ev) for ev in evs], axis=0),
+        durations=np.median([[n.dur for n in ev] for ev in evs], axis=0),
+        onsets=np.median([[n.start - ev[0].start for n in ev] for ev in evs], axis=0),
+        f0_hz=float(np.median([ev[0].freq for ev in evs])),
+        n_examples=len(evs),
+    )
+
+
+def template_from_clips(clips: list[np.ndarray]):
+    """Template from 16 kHz clips of one pattern, built as `templates` builds it from a dataset."""
+    evs = [max(e, key=len) for x in clips if (e := notes.device_events(x))]
+    return template_of(evs) if evs else None
+
+
 def templates(dataset_dir: Path):
     """A label becomes a pattern if at least two of its recordings yield a >=3-note event with the same
     note count. Labels that never produce such events (background, speech) are ignored."""
@@ -42,19 +63,7 @@ def templates(dataset_dir: Path):
         evs = notes.device_events(r["x"])
         if r["label"] and evs:
             by_label.setdefault(r["label"], []).append(max(evs, key=len))
-    out = {}
-    for label, evs in by_label.items():
-        k, count = Counter(map(len, evs)).most_common(1)[0]
-        if count < 2:
-            continue
-        evs = [ev for ev in evs if len(ev) == k]
-        out[label] = dict(
-            steps=np.median([notes.intervals(ev) for ev in evs], axis=0),
-            durations=np.median([[n.dur for n in ev] for ev in evs], axis=0),
-            onsets=np.median([[n.start - ev[0].start for n in ev] for ev in evs], axis=0),
-            f0_hz=float(np.median([ev[0].freq for ev in evs])),
-            n_examples=len(evs),
-        )
+    out = {label: t for label, evs in by_label.items() if (t := template_of(evs))}
     _cache.clear()
     _cache[key] = out
     return out

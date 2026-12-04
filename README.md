@@ -159,3 +159,4 @@ uv run --group analysis jupyter lab notebooks/
 | `DELETE /api/recordings/{dataset}/{id}` | |
 | `GET /api/templates[?dataset=default]` | patterns derived from the dataset (steps, durations, onsets, `f0_hz`) |
 | `POST /api/detect` | multipart: `audio` (WAV), `dataset` (templates) → verdict, candidates, metrics |
+| `POST /api/learn`, `GET`/`DELETE /api/learn/{id}`, `POST /api/learn/{id}/accept` | learn a pattern from a node's takes; checks agreement, closeness, false alarms ([addon.md](docs/addon.md#learn-sessions)) |
