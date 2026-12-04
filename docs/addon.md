@@ -27,3 +27,14 @@ except `device-debug` (debug-stream audio).
 The image is `ghcr.io/charlesbaynham/whistle-detection:<version>`, built from the Dockerfile's `addon` target by
 CI on `main` when `version` in [addon/config.yaml](../addon/config.yaml) has no image yet. Bump `version` to
 release; HA then offers the update. An existing version tag is never overwritten.
+
+## Installed on VM 103 (Home Assistant), 4 Dec 2026
+
+Slug `95a37dc0_whistle_lab`, container `app_95a37dc0_whistle_lab` (this Supervisor names add-on containers
+`app_…`, and `ha addons` is now `ha apps`). From a session, with no SSH into HAOS, the Supervisor CLI is reachable
+from homeserver: `qm guest exec 103 -- docker exec hassio_cli ha store add <repo url>` / `ha apps install|start|info`.
+
+Datasets were copied from CT 131 (the whistle recorder) as one tar, streamed in 1 MB chunks through
+`qm guest exec 103 --pass-stdin 1 -- docker exec -i app_95a37dc0_whistle_lab sh -c 'cat >> /data/mig.tar'`
+(the guest agent caps stdin at 1 MiB per call), checked by sha256, extracted into `/data/whistle`. File counts
+match per dataset and `/api/templates` is identical through Ingress.
