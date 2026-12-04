@@ -28,6 +28,17 @@ name is the room; the firmware knows nothing about rooms.
   names the pattern anywhere in its config (or names no known pattern, i.e. a catch-all), else `no_action`;
   `dup` to every other node. It reads the config text, so a pattern built up in a template won't count.
 
+## Server connection
+
+When the Whistle lab add-on starts it announces itself through Supervisor discovery, and HA offers (or silently
+updates) the integration with the add-on's URL and API token ([addon.md](addon.md#api-token-and-discovery)). Without
+the add-on, set them by hand: Whistle → ⋮ → Reconfigure (URL, token; checked against `/api/status`).
+
+With a URL configured, the integration polls `/api/status` every 30 s and adds a **Whistle** service device holding
+`event.whistle`, a *Server connected* connectivity sensor and a *Server version* diagnostic sensor. After 3 failed
+polls in a row a `server_unreachable` repair is raised; it clears on the next success. The server never gates setup
+or MQTT dedup: with it down, whistles are still grouped and fired. Without a URL there are no server entities.
+
 Options (Configure on the integration): `collect_s` 1.5, `match_s` 0.4, `confident_db` 3, `max_age_s` 6.
 
 ## Automations
@@ -55,7 +66,7 @@ Pattern library, confirmation, learning, per-node gain offsets.
 ## Tests
 
 `tests/test_dedup.py` (grouping, runs with the main suite) and `tests_ha/` (the integration against HA's MQTT
-mock; own requirements):
+mock and `aioclient_mock`; own requirements):
 
 ```sh
 python -m venv /tmp/havenv && /tmp/havenv/bin/pip install -r tests_ha/requirements.txt

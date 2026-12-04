@@ -8,6 +8,7 @@ from homeassistant.helpers.storage import Store
 from . import Heard, WhistleConfigEntry
 from .const import DOMAIN
 from .dedup import Verdict
+from .entity import service_device
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: WhistleConfigEntry, add: AddEntitiesCallback) -> None:
@@ -26,6 +27,7 @@ class HouseWhistle(EventEntity):
         self.hub = entry.runtime_data
         self.store = store
         self._attr_unique_id = f"{entry.entry_id}_whistle"
+        self._attr_device_info = service_device(entry)
         self._attr_event_types = event_types
         self.entity_id = "event.whistle"
 
