@@ -138,7 +138,9 @@ Full procedure and troubleshooting: `.claude/skills/flash-board/SKILL.md`.
 Two paths, which refuse each other while one runs (`ota.h`):
 
 - ArduinoOTA (espota, push from a machine on the LAN): `pio run -e atom-echo-ota -t upload`, or `scripts/flash.sh`.
-- HTTP pull, for many nodes: the MQTT cmd `ota` (docs/mqtt.md#ota) with URL, SHA-256 and size. The node
+- HTTP pull, for many nodes (HA's per-node update entity, [docs/ha-integration.md](../docs/ha-integration.md#firmware-updates)):
+  the MQTT cmd `ota` (docs/mqtt.md#ota) with URL, SHA-256 and size. The URL is a path resolved against the node's
+  server setting, or absolute but only for that same host (the device token goes nowhere else). The node
   (`ota.cpp`) stops the mic, streams the image into the inactive slot hashing as it goes (1 KB buffer, header
   `X-Whistle-Token`), checks size and hash before `Update.end()`, reports progress on `whistle/<node>/ota`
   and reboots. A failed pull leaves the running image alone and resumes detection. LED magenta, as for ArduinoOTA.

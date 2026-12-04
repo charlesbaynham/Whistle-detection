@@ -95,8 +95,11 @@ actions:
 
 ## OTA
 
-`{"cmd":"ota","url":"http://<host>/api/device/firmware/<rev>.bin","sha256":"<64 hex>","size":<bytes>,"rev":"<rev>"}` on
-`cmd` makes the node pull that image over plain HTTP, sending its device token as `X-Whistle-Token`. The node stops
+`{"cmd":"ota","url":"/api/device/firmware/<rev>.bin","sha256":"<64 hex>","size":<bytes>,"rev":"<rev>"}` on
+`cmd` makes the node pull that image over plain HTTP, sending its device token as `X-Whistle-Token`. `url` is a
+path, resolved against the node's own server setting (`debug_server`), or an absolute `http://` URL whose
+`host[:port]` equals that setting (compared case-insensitively, no default-port normalisation): the token never goes
+to any other host. No server configured is `no_server`; an `https://` server or any other URL is `bad_url`. The node stops
 the mic and detector and uploads, `Update.begin(size)`, streams the body into the inactive app slot while hashing
 it, and requires the HTTP `Content-Length`, the byte count and the SHA-256 to match the command. On success it
 publishes `rebooting`, says `offline` and restarts; on any failure it aborts (the running image is untouched),
@@ -105,7 +108,7 @@ is writing, or an earlier pull is pending, the answer is `error` / `busy`; Ardui
 
 `whistle/<node>/ota` (retained): `{"v":1,"state":"idle|downloading|verifying|rebooting|error","pct":N,"rev":"...","error":"..."}`.
 `pct` is the download percentage (a message per 5%, or every 10 s); `rev` is the requested revision, or the
-running one when `idle`; `error` appears only with `state` `error`: `bad_url`, `bad_sha256`, `bad_size`, `bad_rev`,
+running one when `idle`; `error` appears only with `state` `error`: `bad_url`, `no_server`, `bad_sha256`, `bad_size`, `bad_rev`,
 `busy`, `connect_<n>`, `http_<code>`, `size_mismatch`, `update_begin`, `timeout`, `connection_lost`, `flash_write`,
 `sha256_mismatch`, `update_end`, or `rolled_back`. `error` stays retained until the next command or reboot.
 
@@ -113,6 +116,10 @@ Rollback: the new image runs on trial (bootloader app rollback). The node valida
 configured) and the mic are up. If it resets before that, the bootloader boots the previous image again, which
 publishes `error` / `rolled_back` (`rev` = the revision now running). A trial that never gets to Wi-Fi (e.g. the
 node ends in the setup portal) is rolled back the same way on its next reset.
+
+The running revision is `fw` in `whistle/<node>/info` (retained, republished on every boot): it equals the
+requested `rev` once the pull has succeeded. The integration's update entity
+([ha-integration.md](ha-integration.md#firmware-updates)) uses exactly this.
 
 The cmd carries no secret, but anyone who can publish to `whistle/<node>/cmd` can flash the node: restrict write
 access on the broker.

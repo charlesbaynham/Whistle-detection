@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <strings.h>
 
 #include "cmd.h"
 
@@ -55,10 +56,39 @@ inline bool rev_ok(const char* s) {
   return true;
 }
 
-// Returns nullptr on success, else a short error code for the `ota` topic.
-inline const char* parse(const char* json, Cmd& out) {
-  char sha[65], size_text[12];
-  if (!get_string(json, "url", out.url, sizeof out.url) || strncmp(out.url, "http://", 7) || !out.url[7]) return "bad_url";
+// The configured server's "host[:port]" from its setting ("host[:port]", "http://host[:port][/...]"); false if
+// there is none or it is https, which the plain-HTTP pull cannot speak.
+inline bool server_authority(const char* server, char* out, size_t n) {
+  if (!strncmp(server, "https://", 8)) return false;
+  if (!strncmp(server, "http://", 7)) server += 7;
+  const size_t len = strcspn(server, "/");
+  if (!len || len >= n) return false;
+  memcpy(out, server, len);
+  out[len] = 0;
+  return true;
+}
+
+// Resolves cmd.url against the configured server into an absolute URL. Only the server itself is accepted, as
+// a path ("/api/...") or as "http://<server authority>/...": the device token must not go to any other host.
+inline bool resolve_url(const char* url, const char* server, char* out, size_t n) {
+  char authority[URL_MAX + 1];
+  if (!server_authority(server, authority, sizeof authority)) return false;
+  const char* path = url;
+  if (!strncmp(url, "http://", 7)) {
+    const size_t len = strlen(authority);
+    if (strncasecmp(url + 7, authority, len) || url[7 + len] != '/') return false;
+    path = url + 7 + len;
+  }
+  if (path[0] != '/' || path[1] == '/') return false;
+  return snprintf(out, n, "http://%s%s", authority, path) < int(n);
+}
+
+// Returns nullptr on success, else a short error code for the `ota` topic. `server` is the node's server setting.
+inline const char* parse(const char* json, const char* server, Cmd& out) {
+  char sha[65], size_text[12], url[URL_MAX + 1];
+  if (!get_string(json, "url", url, sizeof url)) return "bad_url";
+  if (!*server) return "no_server";
+  if (!resolve_url(url, server, out.url, sizeof out.url)) return "bad_url";
   if (!get_string(json, "sha256", sha, sizeof sha) || !hex_decode(sha, out.sha256, 32)) return "bad_sha256";
   const char* v = cmd::detail::value(json, "size");
   size_t digits = 0;

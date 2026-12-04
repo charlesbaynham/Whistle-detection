@@ -50,7 +50,7 @@ from .dedup import Detection, Group, Grouper, Verdict
 
 _LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = [Platform.EVENT, Platform.BINARY_SENSOR, Platform.SENSOR]
+PLATFORMS = [Platform.EVENT, Platform.BINARY_SENSOR, Platform.SENSOR, Platform.UPDATE]
 
 type WhistleConfigEntry = ConfigEntry[WhistleHub]
 
@@ -71,6 +71,8 @@ class WhistleHub:
         self.loaded = (dict(entry.data), dict(entry.options))
         self.grouper = Grouper(self.opt[CONF_MATCH_S], self.opt[CONF_COLLECT_S], self.opt[CONF_CONFIDENT_DB])
         self.online: set[str] = set()
+        self.nodes: set[str] = set()  # every node whose status has been seen
+        self.node_listeners: list = []  # callables taking a node id, called once per new node
         self.seen: deque[tuple[str, str]] = deque(maxlen=256)
         self.server = ServerCoordinator(hass, entry) if entry.data.get(CONF_URL) else None
         self.listeners: list = []  # callables taking (Verdict, list[Heard])
@@ -82,6 +84,10 @@ class WhistleHub:
     @callback
     def _on_status(self, msg: mqtt.ReceiveMessage) -> None:
         node = node_of(msg.topic)
+        if node not in self.nodes:
+            self.nodes.add(node)
+            for listener in self.node_listeners:
+                listener(node)
         if msg.payload == "online":
             self.online.add(node)
         else:

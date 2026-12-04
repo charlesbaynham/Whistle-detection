@@ -71,6 +71,25 @@ accept: use the flow, or `/api/learn/<id>/accept`).
 
 Options (Configure on the integration): `collect_s` 1.5, `match_s` 0.4, `confident_db` 3, `max_age_s` 6.
 
+## Firmware updates
+
+With a server configured, every node seen on `whistle/+/status` gets an **update entity**
+(`update.whistle_<node>_firmware`) on the node's own MQTT device (matched by the discovery identifier
+`whistle_<node>`; the entity is added to that device, it does not own it). Without a server there are none.
+
+- `installed_version` = `fw` of `whistle/<node>/info`; `latest_version` = `rev` of the server's
+  `GET /api/firmware/latest` ([addon.md](addon.md#firmware-images)), fetched with the status poll but at most every
+  10 minutes. Revisions are git hashes, so any difference (a dirty `+` build included) is an update; there is no
+  downgrade check. No image on the server: state unknown.
+- **Install** publishes `{"cmd":"ota","url":"/api/device/firmware/<rev>.bin",...}` to `whistle/<node>/cmd` (the path
+  is resolved by the node against its own server setting, [mqtt.md](mqtt.md#ota)) and waits up to 3 minutes for the
+  node to report `fw` = that revision. A `state: error` on `whistle/<node>/ota` (`sha256_mismatch`, `busy`,
+  `rolled_back`, ...) or the timeout fails the service call with that message.
+- `in_progress` / `update_percentage` follow `whistle/<node>/ota` (`downloading`, `verifying`) and cover the whole
+  install call. The entity does not go unavailable with the server or the node; an install on an offline node times out.
+- The node must already run a build with HTTP-pull OTA, and its `debug_server` must be the add-on's LAN address
+  (`host:8000`), not the ingress or a TLS address. Flash it once the old way ([flash-board](../.claude/skills/flash-board/SKILL.md)).
+
 ## Automations
 
 Use the Whistle device's trigger: **Device → Whistle → "<pattern> whistled"**, optionally with **Only in this area**.
@@ -96,7 +115,7 @@ counts these automations like ones triggered on `event.whistle`. A template on `
 
 ## Not yet
 
-Learning new patterns, confirmation, per-node gain offsets.
+Learning new patterns, confirmation, per-node gain offsets, a repair for nodes running an old revision.
 
 ## Tests
 

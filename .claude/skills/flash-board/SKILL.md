@@ -5,6 +5,13 @@ description: Invoke whenever an ESP32 board (M5Stack ATOM Echo) is flashed with 
 
 # Flashing the ATOM Echo
 
+**Routine updates need no flashing session**: once a node runs a CI release build (`atom-echo-public`, HTTP-pull OTA)
+and its `debug_server` is the add-on's LAN address, press Install on its `update.whistle_<node>_firmware` entity in
+HA ([docs/ha-integration.md](../../../docs/ha-integration.md#firmware-updates)); it pulls the add-on's cached
+release, with rollback. A local build can be offered the same way via `POST /api/firmware` (docs/addon.md). The
+rest of this skill (USB, `scripts/flash.sh`) is for dev builds, boards that don't yet run an OTA-capable release,
+and recovery.
+
 ## Cloud session: one command
 
 ```sh

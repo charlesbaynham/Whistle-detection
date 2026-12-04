@@ -154,7 +154,7 @@ void publish_discovery() {
 void on_ota_cmd(const char* json) {
   if (ota_pending) return publish_ota("error", 0, ota_cmd.rev, "busy");
   wd_ota::Cmd c{};
-  if (const char* err = wd_ota::parse(json, c)) return publish_ota("error", 0, "", err);
+  if (const char* err = wd_ota::parse(json, settings::cfg.server, c)) return publish_ota("error", 0, "", err);
   ota_cmd = c;
   ota_pending = true;
   if (debug_active) debug_request = -1;  // the stream would hold the network task

@@ -190,6 +190,7 @@ class FakeNode:
         import paho.mqtt.client as mqtt
 
         self.idx, self.node, self.t = idx, node, topics(node)
+        self.fw = "fake"
         self.types = list(BASE_TYPES)
         self.seq = 0
         self._debug_timer = None
@@ -212,7 +213,7 @@ class FakeNode:
         for topic, cfg in discovery(self.node, self.types).items():
             self._pub(topic, cfg, retain=True)
         self._pub(self.t["info"], {"v": SCHEMA, "node": self.node, "host": f"whistle-fake-{self.idx}",
-                                   "fw": "fake", "ip": "127.0.0.1"}, retain=True)
+                                   "fw": self.fw, "ip": "127.0.0.1"}, retain=True)
 
     def _on_connect(self, c, userdata, flags, rc, props=None):
         self._pub(self.t["status"], "online", retain=True)
@@ -221,7 +222,7 @@ class FakeNode:
         c.subscribe("homeassistant/status", qos=1)
         self.publish_discovery()
         self._pub(self.t["debug"], "OFF", retain=True)
-        self._ota_state("idle", 0, "fake")
+        self._ota_state("idle", 0, self.fw)
         print(f"[{self.node}] connected")
 
     def _on_message(self, c, userdata, msg):
@@ -297,7 +298,9 @@ class FakeNode:
             return self._ota_state("error", 0, rev, "sha256_mismatch")
         self._ota_state("rebooting", 100, rev)
         time.sleep(1)
-        self._ota_state("idle", 0, rev)  # the "rebooted" node now runs it
+        self.fw = rev  # the "rebooted" node now runs it
+        self.publish_discovery()
+        self._ota_state("idle", 0, rev)
         print(f"[{self.node}] simulated OTA to {rev}")
 
     def report(self, label: str, level: float, score: float | None, intervals: list[float]):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import timedelta
 from typing import Any
 
@@ -15,6 +16,7 @@ from .const import (
     CONF_LABEL,
     CONF_URL,
     DOMAIN,
+    FIRMWARE_POLL_S,
     FAILURES_BEFORE_ISSUE,
     ISSUE_SERVER_UNREACHABLE,
     POLL_S,
@@ -34,6 +36,8 @@ class ServerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.failures = 0
         self.patterns: dict[str, dict[str, Any]] = {}  # slug -> the server's pattern, mirrored as subentries
         self._patterns_etag: str | None = None
+        self.firmware: dict[str, Any] | None = None  # {rev, sha256, size, built_at} of the newest image, if any
+        self._firmware_checked = -FIRMWARE_POLL_S
         self._mirroring = False
 
     async def _async_update_data(self) -> dict[str, Any]:
@@ -52,7 +56,20 @@ class ServerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ir.async_delete_issue(self.hass, DOMAIN, ISSUE_SERVER_UNREACHABLE)
         if data["patterns_etag"] != self._patterns_etag:
             await self._load_patterns(data["patterns_etag"])
+        if time.monotonic() - self._firmware_checked >= FIRMWARE_POLL_S:
+            await self.async_load_firmware()
         return data
+
+    async def async_load_firmware(self) -> None:
+        """Keeps the last answer when the server cannot be asked; a 404 means it has no image."""
+        try:
+            self.firmware = await self.api.firmware_latest()
+        except NotFound:
+            self.firmware = None
+        except WhistleApiError as e:
+            _LOGGER.warning("Could not fetch the latest firmware: %s", e)
+            return
+        self._firmware_checked = time.monotonic()
 
     async def _load_patterns(self, etag: str) -> None:
         try:
