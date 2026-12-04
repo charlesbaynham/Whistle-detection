@@ -14,7 +14,7 @@ MQTT detection → integration picks the room → `event.whistle` → automation
 
 ## Docs
 
-- [docs/addon.md](docs/addon.md): HA add-on install, ports, releasing
+- [docs/addon.md](docs/addon.md): HA add-on install, ports, firmware images, releasing
 - [docs/mqtt.md](docs/mqtt.md): MQTT wire format; [docs/ha-integration.md](docs/ha-integration.md): integration
 - [docs/ha-integration-plan.md](docs/ha-integration-plan.md), [docs/full-integration-plan.md](docs/full-integration-plan.md): plans and decisions
 - [docs/debug-stream.md](docs/debug-stream.md): streaming mic audio to the server; [docs/setup-portal-test-plan.md](docs/setup-portal-test-plan.md)
@@ -28,7 +28,7 @@ MQTT detection → integration picks the room → `event.whistle` → automation
 - **Firmware**: USB once, then OTA. Merging a change under `firmware/` to `main` flashes the board automatically
   (webhook on the flasher container runs `scripts/ci-flash.sh`). From a cloud session: `scripts/flash.sh`.
   Wi-Fi/MQTT/server settings can be changed without reflashing via the node's setup portal.
-- CI (`.github/workflows`): `image.yml` (tests, build images, publish add-on image), `firmware.yml`, `ha.yml` (`tests_ha/`).
+- CI (`.github/workflows`): `image.yml` (tests, build images, publish add-on image), `firmware.yml` (build check; on `main` also publishes the `fw-<rev>` firmware release the add-on serves), `ha.yml` (`tests_ha/`).
 
 ## Adding dependencies to the add-on
 

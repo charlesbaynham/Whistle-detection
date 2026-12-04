@@ -50,7 +50,21 @@ after `timeout_s` or 10 minutes after `done`, and stay readable for an hour once
 ## Data
 
 `/data/whistle/<dataset>/` (same layout as `$WHISTLE_DATA_DIR` on the standalone server), included in HA backups
-except `device-debug` (debug-stream audio).
+except `device-debug` (debug-stream audio) and `firmware` (re-downloadable image cache).
+
+## Firmware images
+
+CI publishes the secret-free `atom-echo-public` build on every `firmware/` change to `main` as GitHub Release
+`fw-<rev>` (assets `whistle-<rev>.bin`, `manifest.json`). The server polls the releases API at startup and every
+10 minutes (no token; offline is tolerated), downloads the newest `fw-*` image once, checks its sha256 against the
+manifest and caches it in `/data/whistle/firmware/` (last 3 kept). `WHISTLE_FIRMWARE_REPO` (empty disables polling)
+and `WHISTLE_FIRMWARE_RELEASES_URL` override the source.
+
+- `GET /api/firmware/latest` (API token): `{rev, sha256, size, built_at}`, 404 before anything is cached.
+- `GET /api/device/firmware/<rev>.bin` (`X-Whistle-Token`, also on the LAN port): the image, for the node's OTA pull.
+- `POST /api/firmware` (API token, multipart `rev` + `image`): for a local build; computes the sha256 and becomes
+  the latest until a newer release appears, e.g.
+  `curl -H "Authorization: Bearer $TOKEN" -F rev=$(git rev-parse --short=7 HEAD) -F image=@firmware/.pio/build/atom-echo-public/firmware.bin $URL/api/firmware`.
 
 ## Releasing
 

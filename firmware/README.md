@@ -124,6 +124,13 @@ pio device monitor
 Without `secrets.ini`, `atom-echo` builds the same empty defaults.
 The partition table (`min_spiffs`, two 1.9 MB app slots) can only change over USB.
 
+### CI releases
+
+Every push to `main` touching `firmware/` builds `atom-echo-public` with `GIT_REV` = the short commit hash, fails if
+`firmware.bin` exceeds 90% of the app partition, and publishes GitHub Release `fw-<rev>` with `whistle-<rev>.bin`
+and `manifest.json` (`{rev, sha256, size, built_at}`). The binaries are public and contain no secrets. The add-on
+caches the newest one and serves it to nodes ([docs/addon.md](../docs/addon.md#firmware-images)).
+
 Full procedure and troubleshooting: `.claude/skills/flash-board/SKILL.md`.
 
 ## OTA choice

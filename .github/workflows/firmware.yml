@@ -24,3 +24,40 @@ jobs:
           python-version: "3.12"
       - run: pip install platformio
       - run: pio run -e atom-echo -e atom-echo-public
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('firmware/platformio.ini') }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install platformio
+      - name: Build the secret-free image
+        working-directory: firmware
+        run: |
+          rev=${GITHUB_SHA::7}
+          GIT_REV=$rev pio run -e atom-echo-public
+          size=$(stat -c %s .pio/build/atom-echo-public/firmware.bin)
+          limit=$((0x1E0000 * 9 / 10))  # app0/app1 in min_spiffs.csv
+          [ "$size" -le "$limit" ] || { echo "firmware.bin is $size bytes, over 90% of the app partition ($limit)"; exit 1; }
+          mkdir ../dist
+          cp .pio/build/atom-echo-public/firmware.bin ../dist/whistle-$rev.bin
+          jq -n --arg rev "$rev" --arg sha "$(sha256sum ../dist/whistle-$rev.bin | cut -d' ' -f1)" --argjson size "$size" \
+            --arg at "$(date -u +%FT%TZ)" '{rev: $rev, sha256: $sha, size: $size, built_at: $at}' > ../dist/manifest.json
+      - name: Publish release fw-<rev>
+        run: |
+          rev=${GITHUB_SHA::7}
+          gh release view "fw-$rev" >/dev/null 2>&1 && exit 0
+          gh release create "fw-$rev" dist/* --target "$GITHUB_SHA" --latest=false \
+            --title "Firmware $rev" --notes "Secret-free \`atom-echo-public\` image. The whistle-lab add-on fetches the newest \`fw-*\` release."
