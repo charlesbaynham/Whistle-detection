@@ -28,7 +28,8 @@ Only the Secret Server fetches need an agent (an MCP call cannot be made from a 
 
 State lives in `/tmp/flash-secrets` (override `FLASH_DIR`); later flashes in the same session need only step 4. The script joins
 the tailnet itself (`ts_connect.sh`; `tailscaled` dies when the container sleeps, which it handles). Override with
-`FLASHER_HOST`, `BOARD_IP`, `LOG_HOST`/`LOG_CT` (where the heartbeats are read).
+`FLASHER_HOST`, `BOARD_IP`, `LOG_HOST`/`LOG_CONTAINER` (where the heartbeats are read: the whistle-lab add-on's container on VM 103, via
+`qm guest exec 103`).
 
 - The flasher keeps its build cache in `/root/flash/.pio`, and `secrets.ini` is deleted after each run.
 - Board probes are about 50 % lossy (Wi-Fi power-save, do not disable it); the script retries the upload once.
@@ -78,7 +79,7 @@ server instead, override that line locally.
 
 To flash a powered board from the home LAN: write `secrets.ini` as above, run
 `pio run -e atom-echo-ota -t upload --upload-port 10.0.1.52`, then delete `secrets.ini`. It needs only
-power and Wi-Fi, no USB data. Without serial, check that the server's `device-heartbeats.jsonl` (CT 131,
+power and Wi-Fi, no USB data. Without serial, check that the server's `device-heartbeats.jsonl` (the add-on's `/data/whistle/`; CT 131 before 4 Dec 2026,
 `/data/whistle/`) gains lines with the new `fw`.
 
 Whenever `secrets.ini` changes, store it again (from a machine with lab SSH access):

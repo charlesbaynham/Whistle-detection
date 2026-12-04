@@ -9,8 +9,8 @@ set -uo pipefail
 
 FLASHER_HOST=${FLASHER_HOST:-10.0.2.14}     # CT 138 over the Pi subnet route; 100.64.0.19 for the old hand-made CT 137
 BOARD_IP=${BOARD_IP:-10.0.1.52}
-LOG_HOST=${LOG_HOST:-root@10.0.1.3}         # Proxmox host; the debug server (CT 131) holds the board's heartbeats
-LOG_CT=${LOG_CT:-131}
+LOG_HOST=${LOG_HOST:-root@10.0.1.3}         # Proxmox host; the whistle-lab add-on on VM 103 holds the board's heartbeats
+LOG_CONTAINER=${LOG_CONTAINER:-app_95a37dc0_whistle_lab}
 FLASH_DIR=${FLASH_DIR:-/tmp/flash-secrets}
 UPLOAD_TIMEOUT=${UPLOAD_TIMEOUT:-900}
 VERIFY_TIMEOUT=${VERIFY_TIMEOUT:-120}
@@ -71,8 +71,9 @@ ensure_flasher() {
   die 11 "cannot ssh root@$FLASHER_HOST (key not in its authorized_keys, or host down; set FLASHER_HOST)"
 }
 
-heartbeat() {  # latest heartbeat line from the debug server, via the Proxmox host
-  ssh "${SSH_OPTS[@]}" "$LOG_HOST" "pct exec $LOG_CT -- /run/current-system/sw/bin/tail -n 1 /data/whistle/device-heartbeats.jsonl" 2>/dev/null
+heartbeat() {  # latest heartbeat line from the add-on, via HAOS's guest agent on the Proxmox host
+  ssh "${SSH_OPTS[@]}" "$LOG_HOST" "qm guest exec 103 -- docker exec $LOG_CONTAINER tail -n 1 /data/whistle/device-heartbeats.jsonl" 2>/dev/null \
+    | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin).get("out-data",""))' 2>/dev/null
 }
 hb_field() { python3 -c 'import json,sys; print(json.loads(sys.stdin.read()).get(sys.argv[1],""))' "$1" 2>/dev/null; }
 
