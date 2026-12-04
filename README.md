@@ -1,8 +1,55 @@
 # whistle-lab
 
-Phone-based recorder and detector for prototyping whistle detection. Press Record, whistle, press Stop:
-you get a spectrogram (plus an optional per-frame peak-frequency track), can play it back,
-label it, and save it to a dataset on the server.
+Whistle-pattern detection for a small ESP32 node that triggers Home Assistant actions. False-positive
+rejection is the priority. Three parts:
+
+| Part | Where | What |
+|---|---|---|
+| Server (whistle-lab) | `src/whistle_lab/`, `tests/` | FastAPI recorder + full detector (whitened spectrogram, Viterbi track search, template bank, χ²/path vetoes). Re-checks node triggers, stores labelled datasets, serves the UI. Runs as an HA add-on. |
+| Node firmware | `firmware/` | M5Stack ATOM Echo (ESP32-PICO-D4). Cheap ≥3-note trigger on-device, uploads the clip, MQTT discovery, beeps/LED feedback, Wi-Fi setup portal. See [firmware/README.md](firmware/README.md). |
+| HA integration | `custom_components/whistle/` (HACS) | Dedups a whistle heard by several rooms into `event.whistle`, sends feedback to nodes. See [docs/ha-integration.md](docs/ha-integration.md). |
+
+Flow: node hears a candidate → uploads clip to the server (`/api/device/*`) → server verdict → node publishes
+MQTT detection → integration picks the room → `event.whistle` → automations.
+
+## Docs
+
+- [docs/addon.md](docs/addon.md): HA add-on install, ports, releasing
+- [docs/mqtt.md](docs/mqtt.md): MQTT wire format; [docs/ha-integration.md](docs/ha-integration.md): integration
+- [docs/ha-integration-plan.md](docs/ha-integration-plan.md), [docs/full-integration-plan.md](docs/full-integration-plan.md): plans and decisions
+- [docs/debug-stream.md](docs/debug-stream.md): streaming mic audio to the server; [docs/setup-portal-test-plan.md](docs/setup-portal-test-plan.md)
+- `CLAUDE.md` and `.claude/skills/`: working rules and runbooks (flashing, MQTT checks, porting detector stages)
+
+## Deployment
+
+- **Server**: the Home Assistant add-on *Whistle lab* (Settings → Add-ons → Repositories → this repo). Data in `/data/whistle`.
+  The old standalone container (`:main` image) still builds from the same Dockerfile.
+- **Integration**: HACS custom repository, type Integration.
+- **Firmware**: USB once, then OTA. Merging a change under `firmware/` to `main` flashes the board automatically
+  (webhook on the flasher container runs `scripts/ci-flash.sh`). From a cloud session: `scripts/flash.sh`.
+  Wi-Fi/MQTT/server settings can be changed without reflashing via the node's setup portal.
+- CI (`.github/workflows`): `image.yml` (tests, build images, publish add-on image), `firmware.yml`, `ha.yml` (`tests_ha/`).
+
+## Adding dependencies to the add-on
+
+The add-on runs the Docker image built from the `addon` target of the [Dockerfile](Dockerfile) (base `python:3.12-slim`,
+Debian, so `apt`, not `apk`). Nothing is installed on the HA side; to change what is in the container, change
+the image and release a new version.
+
+1. **Python package**: `uv add <pkg>` (runtime) or `uv add --dev <pkg>` (tests only). This edits `pyproject.toml`
+   and `uv.lock`; commit both. The image installs with `uv sync --frozen --no-dev`, so a stale lock fails the build.
+   Check `uv run pytest` passes. Packages with C extensions need a wheel for `linux/amd64` / Python 3.12, and numpy ≥ 2.4
+   needs an x86-64-v2 CPU on the HA VM.
+2. **System (apt) package**: add `RUN apt-get update && apt-get install -y --no-install-recommends <pkg> && rm -rf /var/lib/apt/lists/*`
+   to the `app` stage of the Dockerfile (before `USER`/`CMD` stages; it is shared by the add-on and standalone images).
+3. **Add-on-only change** (files or env for HA only): the `addon` stage of the Dockerfile, `addon/run.sh`, and `addon/config.yaml`
+   (options/schema, ports). New user options need a `schema` entry and reading in `addon/run.sh` (it reads `/data/options.json`).
+4. **Release**: bump `version` in [addon/config.yaml](addon/config.yaml) (any change to the image needs a new version; an
+   existing tag is never overwritten). Merge to `main`; `image.yml` builds and pushes
+   `ghcr.io/charlesbaynham/whistle-detection:<version>` once tests pass.
+5. **Update in HA**: Settings → Add-ons → Whistle lab → Update (the store may need a reload to see the new version). Or
+   `ha apps update <slug>` from the Supervisor CLI. Rebuilding does not touch `/data`.
+6. Optional local check: `docker build --target addon -t whistle-addon .`
 
 ## Detector page
 

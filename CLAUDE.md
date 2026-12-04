@@ -5,7 +5,7 @@ False-positive rejection is the priority.
 
 - `src/whistle_lab/`, `tests/`, `notebooks/`: Python prototype. FastAPI recorder + detector
   (whitened spectrogram, Viterbi track search, template bank, χ²/path vetoes). See README.md.
-  `uv sync`, `uv run pytest`. Deployed from `main` by CI (see `.github/workflows/image.yml`).
+  `uv sync`, `uv run pytest`. Packaged as the HA add-on (`addon/`, docs/addon.md); image built by CI from `main` (see `.github/workflows/image.yml`).
 - `firmware/`: PlatformIO project for the M5Stack ATOM Echo (ESP32-PICO-D4, 4 MB flash, no PSRAM,
   PDM mic). See `firmware/README.md` for pins and build. The device runs a cheap ≥3-note trigger
   (`firmware/lib/whistle_dsp`, a port of `notes.device_events`) and uploads clips; the server re-checks them.
@@ -30,6 +30,9 @@ False-positive rejection is the priority.
 - Merging firmware changes to `main` flashes the board automatically (webhook on the flasher runs `scripts/ci-flash.sh`; see `flash-board`).
 - Secrets (Wi-Fi, OTA password) live in `firmware/secrets.ini`, which is gitignored. Never commit it.
   Fetch it with the Secret Server's `get_whistle_secrets_ini` (see `flash-board`).
+
+- After writing each pull request, check whether `README.md` is still accurate (components, deployment, add-on
+  steps, docs index) and update it in the same PR if not.
 
 ## Skills
 
