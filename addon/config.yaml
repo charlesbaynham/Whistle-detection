@@ -1,5 +1,5 @@
 name: Whistle lab
-version: "0.3.0"
+version: "0.4.0"
 slug: whistle_lab
 description: Re-checks whistle node triggers, stores recordings and patterns; recorder and analysis UI.
 url: https://github.com/charlesbaynham/Whistle-detection/blob/main/docs/addon.md

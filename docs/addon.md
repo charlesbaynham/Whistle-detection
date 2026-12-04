@@ -28,6 +28,25 @@ integration, or update the URL and token of an existing entry. `GET /api/status`
 (templates + `slug` + `n_recordings`) when the etag changes. `PATCH /api/labels/<dataset>/<label>` (`{"label": new}`)
 relabels every recording (409 if the new label exists); `DELETE` moves them to the `trash` dataset, never erasing.
 
+## Learn sessions
+
+`POST /api/learn {label, node, takes: 3, timeout_s: 90}` → `{id}` (409 if the node has a live session, or `label`'s
+slug already exists in `default`). While the session is `waiting`, every `/api/device/trigger` clip whose meta
+`node` (or, until the firmware sends it, `host`) equals the session's `node` is a take, not a detection: it is stored
+in the `learn-staging` dataset and the reply is `{"detected": false, "learn": {"session", "n", "ok"}}` (`n` = usable
+takes so far; a take is usable if it has a >=3-note event). After `takes` usable takes the state goes `checking`, then
+`done`, with `checks`:
+
+- `agree`: leave-one-out, each take against the template of the others, with the production threshold and vetoes (`per_take`: `detected`, `rho`, `veto`);
+- `too_close`: labels in `default` that detect any take;
+- `false_alarms`: the new template over rejected `device-triggers` clips and datasets named `*neg*`/`*tv*`: `n` detections in `clips` clips, `hours` of audio, `per_hour`;
+- `ok`: agree, nothing too close, and no false alarms.
+
+`GET /api/learn/<id>` → `{state, label, node, takes: [{id, ok, reason?}], checks?}`, state one of `waiting`, `checking`,
+`done`, `expired`, `cancelled`, `accepted`. `POST /api/learn/<id>/accept` (`{"force": true}` overrides failed checks) moves
+the usable takes into `default`; `DELETE` cancels and discards them. Sessions live in memory (lost on restart), expire
+after `timeout_s` or 10 minutes after `done`, and stay readable for an hour once ended.
+
 ## Data
 
 `/data/whistle/<dataset>/` (same layout as `$WHISTLE_DATA_DIR` on the standalone server), included in HA backups

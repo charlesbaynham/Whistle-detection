@@ -6,6 +6,7 @@ Storage layout (plain files, easy to glob from numpy/scipy later):
     $WHISTLE_DATA_DIR/<dataset>/<id>.json   # label, notes, sample rate, timestamps, ...
 """
 
+import asyncio
 import io
 import json
 import os
@@ -19,13 +20,16 @@ from pathlib import Path
 import hashlib
 import hmac
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 import numpy as np
 from scipy.io import wavfile
 
+from pydantic import BaseModel, Field
+
 from . import detect as det
+from . import learn
 from .stream import MAX_STREAM_S, SAMPLE_RATE, StreamRecorder
 
 STATIC = Path(__file__).parent / "static"
@@ -304,10 +308,14 @@ def require_device_token(x_whistle_token: str = Header("")):
 
 
 @app.post("/api/device/trigger", dependencies=[Depends(require_device_token)])
-async def device_trigger(audio: UploadFile = File(...), meta: str = Form("{}"), dataset: str = Form("default")):
+async def device_trigger(background: BackgroundTasks, audio: UploadFile = File(...), meta: str = Form("{}"),
+                         dataset: str = Form("default")):
     """A clip the device's trigger forwarded: saved to DEVICE_DATASET with the device's debug metadata, then
-    re-checked by the full detector against `dataset`'s templates. The reply is short for the device to parse."""
+    re-checked by the full detector against `dataset`'s templates. The reply is short for the device to parse.
+    While a learn session waits for takes from this node, the clip is a take instead (see `_learn_take`)."""
     m = json.loads(meta or "{}")
+    if session := learn_sessions.collecting_for(str(m.get("node")), str(m.get("host"))):
+        return await _learn_take(session, audio, m, background)
     saved = await upload(audio=audio, dataset=DEVICE_DATASET, label="", notes="", client=json.dumps(m))
     sr, x = wavfile.read(data_dir() / DEVICE_DATASET / f"{saved['id']}.wav")
     x = x / 32768.0 if x.dtype.kind == "i" else x
@@ -324,6 +332,111 @@ async def device_trigger(audio: UploadFile = File(...), meta: str = Form("{}"), 
           f"best={saved['server']['best_label']} rho={reply['rho'] and round(reply['rho'])} veto={reply['veto']} "
           f"id={saved['id']}", flush=True)
     return reply
+
+
+learn_sessions = learn.Sessions()
+NEGATIVE_DATASET_RE = re.compile(r"(^|[-_.])(neg|negative|tv)", re.IGNORECASE)
+
+
+def _default_templates() -> dict:
+    return det.templates(data_dir() / "default") if (data_dir() / "default").is_dir() else {}
+
+
+def _negative_clips() -> list[Path]:
+    """Audio known not to contain a new pattern: device clips the server rejected, and datasets named like
+    negatives or TV recordings."""
+    clips = []
+    for d in sorted(p for p in data_dir().iterdir() if p.is_dir()):
+        for meta in sorted(d.glob("*.json")):
+            if d.name == DEVICE_DATASET:
+                if json.loads(meta.read_text()).get("server", {}).get("detected", True):
+                    continue
+            elif not NEGATIVE_DATASET_RE.search(d.name):
+                continue
+            clips.append(meta.with_suffix(".wav"))
+    return clips
+
+
+async def _learn_take(session: learn.Session, audio: UploadFile, m: dict, background: BackgroundTasks):
+    saved = await upload(audio=audio, dataset=learn.STAGING, label=session.label, notes="",
+                         client=json.dumps({**m, "learn_session": session.id}))
+    take = learn.Take(saved["id"], ok=False)
+    take.reason = await asyncio.to_thread(learn.assess_take, session.wav(take))
+    take.ok = take.reason is None and session.state == "waiting"  # the session may have ended while we assessed
+    if session.state == "waiting":
+        session.takes.append(take)
+    else:
+        for suffix in (".wav", ".json"):
+            session.wav(take).with_suffix(suffix).unlink(missing_ok=True)
+    if len(session.good) >= session.n_takes and session.state == "waiting":
+        session.state = "checking"
+        background.add_task(_learn_check, session)
+    return dict(detected=False, learn=dict(session=session.id, n=len(session.good), ok=take.ok))
+
+
+async def _learn_check(session: learn.Session):
+    clips = [learn.at_16k(session.wav(t)) for t in session.good]
+    try:
+        checks = await asyncio.to_thread(learn.run_checks, clips, _default_templates(), _negative_clips())
+    except Exception as e:
+        checks = dict(ok=False, error=repr(e))
+    if session.state == "checking":
+        session.state, session.checks = "done", checks
+        session.deadline = learn.clock() + learn.DONE_TTL_S
+
+
+class LearnRequest(BaseModel):
+    label: str = Field(min_length=1, max_length=64)
+    node: str = Field(min_length=1)
+    takes: int = Field(3, ge=2, le=10)
+    timeout_s: float = Field(90, ge=5, le=900)
+
+
+def _session(sid: str) -> learn.Session:
+    if not (s := learn_sessions.get(sid)):
+        raise HTTPException(404, f"no learn session {sid}")
+    return s
+
+
+@app.post("/api/learn")
+def learn_start(req: LearnRequest):
+    label = req.label.strip()
+    if not label:
+        raise HTTPException(400, "label must not be empty")
+    if learn_sessions.live_for(req.node):
+        raise HTTPException(409, f"a learn session is already active for node {req.node}")
+    if any(slug_of(json.loads(p.read_text())["label"]) == slug_of(label)
+           for p in (data_dir() / "default").glob("*.json")):
+        raise HTTPException(409, f"label {label!r} already exists in default")
+    return {"id": learn_sessions.start(label, req.node, req.takes, req.timeout_s, data_dir() / learn.STAGING).id}
+
+
+@app.get("/api/learn/{sid}")
+def learn_status(sid: str):
+    return _session(sid).view()
+
+
+@app.post("/api/learn/{sid}/accept")
+def learn_accept(sid: str, body: dict = Body({})):
+    s = _session(sid)
+    if s.state != "done":
+        raise HTTPException(409, f"session is {s.state}, not done")
+    if not (s.checks["ok"] or body.get("force")):
+        raise HTTPException(409, "checks failed; pass {\"force\": true} to accept anyway")
+    if _label_metas("default", s.label):
+        raise HTTPException(409, f"label {s.label!r} already exists in default")
+    learn.move_takes(s, data_dir() / "default")
+    s.end("accepted")
+    return {"label": s.label, "slug": slug_of(s.label), "n_recordings": len(s.good)}
+
+
+@app.delete("/api/learn/{sid}")
+def learn_cancel(sid: str):
+    s = _session(sid)
+    if s.state in ("waiting", "checking", "done"):
+        s.discard_takes()
+        s.end("cancelled")
+    return s.view()
 
 
 MAX_PLAYBACK_PATTERNS, MAX_PLAYBACK_NOTES = 12, 10
