@@ -22,10 +22,13 @@ magenta during OTA.
 
 ## Setup portal (Wi-Fi, MQTT and server settings without reflashing)
 
-Settings live in NVS (`cfg` namespace) and override the build-time `secrets.ini` values field by field; a field
-the portal never changed still follows `secrets.ini`, so a fresh USB or OTA flash keeps stored settings and an
-unconfigured board behaves exactly as before. Hostname and OTA password stay build-time. Fields: Wi-Fi SSID and
-password, MQTT host/port/user/password, server (`debug_server`, e.g. `10.0.1.2:8000`) and device token.
+Settings live in NVS (`cfg` namespace) and are the source of truth. On first boot of a build that has not done so
+yet (NVS key `pinned` absent) the board writes every field into NVS from the effective values (build-time
+`secrets.ini` defaults overlaid by any saved override) and logs `settings pinned to NVS`. After that
+the board no longer depends on what the image was built with, so it can be flashed with the secret-free
+`atom-echo-public` image (below) and keep its Wi-Fi, MQTT, token and OTA password. Fields: Wi-Fi SSID and
+password, MQTT host/port/user/password, server (`debug_server`, e.g. `10.0.1.2:8000`), device token, hostname
+(default `whistle-<last 3 MAC bytes>` when none is compiled in) and OTA password.
 
 Setup mode is an access point `whistle-echo-setup-xxxx` (WPA2, password = the OTA password; open if that is
 shorter than 8 characters) with a captive web form at `http://192.168.4.1/`. LED breathes amber (red when marked
@@ -33,7 +36,7 @@ fields failed) and two short beeps + a rising one play on entry. ArduinoOTA also
 replaced over the AP without USB. It opens when:
 
 - the button is held for 2 s while powering up (white LED while holding): the way in when Wi-Fi works;
-- nothing is configured (no SSID in `secrets.ini` and none saved);
+- nothing is configured (no SSID in NVS);
 - the saved Wi-Fi never came up on 3 boots in a row (the 30 s watchdog reboots; the counter is in NVS `boot`).
   It retries the saved network every 5 min of portal idle, so a router that boots slower than the board recovers;
 - just-saved settings failed verification (below).
@@ -42,7 +45,7 @@ Save writes NVS and reboots in verify mode: join Wi-Fi (20 s), connect to the br
 Any failure is recorded (which fields) before rebooting into setup mode, which shows the entered values with the
 failed ones in red: SSID not found, password rejected, broker unreachable (host/port), broker login refused
 (user/password), server unreachable. Passwords are never echoed; blank keeps them. "Use built-in defaults"
-forgets all overrides. A portal left idle for 10 min (not when nothing is configured) reboots into normal
+forgets NVS and re-pins the build's defaults (empty on `atom-echo-public`, so it reopens setup). A portal left idle for 10 min (not when nothing is configured) reboots into normal
 operation. Runtime outages never open the portal on their own except via the 3-boots rule above.
 
 ## Trigger
@@ -114,7 +117,12 @@ pio run -e atom-echo-ota -t upload   # afterwards: Wi-Fi, to <hostname>.local
 pio device monitor
 ```
 
-Without `secrets.ini` the firmware still builds (CI does this) but Wi-Fi and OTA are compiled out.
+`atom-echo-public` builds with no secrets at all (empty defaults, OTA password `changeme`), whether or not
+`secrets.ini` exists; it is the image CI builds for release. It only works on a board whose NVS is already pinned
+(flash any `atom-echo` build once first); a blank board boots into the setup portal. Upload it by OTA with the board's
+own address and password: `pio run -e atom-echo-public -t upload --upload-port <ip-or-host> --upload-protocol espota
+--upload-flag=--auth=<ota password>`.
+Without `secrets.ini`, `atom-echo` builds the same empty defaults.
 The partition table (`min_spiffs`, two 1.9 MB app slots) can only change over USB.
 
 Full procedure and troubleshooting: `.claude/skills/flash-board/SKILL.md`.

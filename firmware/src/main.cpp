@@ -501,9 +501,9 @@ void stream_session(uint32_t gen, uint32_t& cursor, uint32_t& seq) {
   WiFiClient* conn = connect_server(tls, plain, "debug stream");
   if (!conn) return;
   WiFiClient& c = *conn;
-  c.printf("POST /api/device/stream HTTP/1.1\r\nHost: %s\r\n%sX-Whistle-Host: " HOSTNAME "\r\nX-Whistle-Fw: " GIT_REV
+  c.printf("POST /api/device/stream HTTP/1.1\r\nHost: %s\r\n%sX-Whistle-Host: %s\r\nX-Whistle-Fw: " GIT_REV
            "\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
-           host_hdr, token_header.c_str());
+           host_hdr, token_header.c_str(), settings::cfg.hostname);
   debug_streaming = true;
   Serial.printf("debug stream: connected, from sample %u\n", unsigned(cursor));
 
@@ -632,14 +632,14 @@ void net_init() {
     return;
   }
   WiFi.mode(WIFI_STA);
-  WiFi.setHostname(HOSTNAME);
+  WiFi.setHostname(c.hostname);
   WiFi.setAutoReconnect(true);
   WiFi.begin(c.wifi_ssid, c.wifi_password);
   ha::setup();
   HAVE_NET_TASK = HAVE_SERVER || ha::enabled;
 
-  ArduinoOTA.setHostname(HOSTNAME);  // also advertises <HOSTNAME>.local over mDNS
-  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.setHostname(c.hostname);  // also advertises <hostname>.local over mDNS
+  ArduinoOTA.setPassword(c.ota_password);
   ArduinoOTA.onStart([] {
     i2s_driver_uninstall(MIC_PORT);
     neopixelWrite(PIN_LED, 16, 0, 16);
@@ -705,7 +705,7 @@ void net_poll() {
   if (!started && WiFi.status() == WL_CONNECTED) {
     ArduinoOTA.begin();
     started = true;
-    Serial.printf("wifi up: %s, OTA at %s.local, server %s\n", WiFi.localIP().toString().c_str(), HOSTNAME,
+    Serial.printf("wifi up: %s, OTA at %s.local, server %s\n", WiFi.localIP().toString().c_str(), settings::cfg.hostname,
                   HAVE_SERVER ? settings::cfg.server : "(none)");
   }
   if (started) ArduinoOTA.handle();
@@ -749,7 +749,8 @@ void on_event(const wd::Event& e) {
   String& s = j->json;
   s.reserve(1200);
   char b[160];
-  snprintf(b, sizeof b, "{\"host\":\"" HOSTNAME "\",\"node\":\"%s\",\"fw\":\"" GIT_REV "\",\"notes\":[", ha::node_id());
+  snprintf(b, sizeof b, "{\"host\":\"%s\",\"node\":\"%s\",\"fw\":\"" GIT_REV "\",\"notes\":[", settings::cfg.hostname,
+           ha::node_id());
   s += b;
   int32_t note_frames = 0;
   for (int i = 0; i < e.n; i++) {
@@ -804,11 +805,11 @@ void heartbeat() {
   Job* j = new Job{false, 0, 0, String()};
   char b[704];
   snprintf(b, sizeof b,
-           "{\"host\":\"" HOSTNAME "\",\"fw\":\"" GIT_REV "\",\"uptime_s\":%u,\"frames\":%u,\"short_reads\":%u,"
+           "{\"host\":\"%s\",\"fw\":\"" GIT_REV "\",\"uptime_s\":%u,\"frames\":%u,\"short_reads\":%u,"
            "\"tonal_frac\":%.3f,\"notes\":%u,\"events\":%u,\"triggers\":%u,\"sent\":%u,\"failed\":%u,"
            "\"overrun\":%u,\"dropped\":%u,\"level_dbfs\":%.1f,\"band_median_db\":%.1f,\"dsp_us_avg\":%u,"
            "\"dsp_us_max\":%u,\"loop_gap_ms_max\":%u,\"heap\":%u,\"heap_min\":%u,\"rssi\":%d,\"ring_s\":%.2f}",
-           now / 1000, unsigned(st.frames), unsigned(st.short_reads), st.tonal / float(f), unsigned(st.notes),
+           settings::cfg.hostname, now / 1000, unsigned(st.frames), unsigned(st.short_reads), st.tonal / float(f), unsigned(st.notes),
            unsigned(st.events), unsigned(st.triggers), unsigned(n_sent.load()), unsigned(n_failed.load()),
            unsigned(n_overrun.load()), unsigned(n_dropped.load()), 10 * log10(st.ms_sum / f + 1e-12),
            st.band_db_sum / f, unsigned(last_dsp_us_avg), unsigned(last_dsp_us_max),

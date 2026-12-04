@@ -57,8 +57,8 @@ Live since 2026-12-04 (webhook added, ping answered 200; the listener accepts bo
 
 ## Prerequisites
 
-- `firmware/secrets.ini` exists (copy `secrets.ini.example`). If it's missing the build succeeds but
-  Wi-Fi/OTA are compiled out, and the next update will need USB again. Check before a USB flash.
+- `firmware/secrets.ini` exists (copy `secrets.ini.example`). If it's missing the build succeeds with empty
+  defaults: a board whose NVS is not yet pinned (below) boots into the setup portal. Check before a USB flash.
   It is gitignored, so a fresh worktree or cloud session lacks it: see "secrets.ini" below.
 - Linux USB access: user in `dialout` (or `uucp`). That is enough on Ubuntu; if the port is still
   refused, install PlatformIO's udev rules
@@ -71,10 +71,12 @@ Live since 2026-12-04 (webhook added, ping answered 200; the listener accepts bo
 ## Stored settings and the setup portal
 
 Wi-Fi, MQTT and server settings saved through the board's setup portal (`firmware/README.md`) live in NVS and
-override `secrets.ini` per field. Neither a USB nor an OTA flash touches NVS (only `pio run -t erase` does), so a
-reflash keeps them, and a `secrets.ini` change only applies to fields never saved in the portal ("Use built-in
-defaults" in the portal clears the overrides). If a flashed board does not show the expected `debug_server` or
-broker, check for a portal override first. A board stuck in setup mode (amber/red breathing LED) is flashable over
+are the source of truth: the first boot of a build that has not pinned (serial `settings pinned to NVS`) writes all
+fields (Wi-Fi, MQTT, server, token, hostname, OTA password) from `secrets.ini` defaults overlaid by saved overrides.
+Neither a USB nor an OTA flash touches NVS (only `pio run -t erase` does), so after the first boot a `secrets.ini`
+change no longer applies: change it in the portal ("Use built-in defaults" forgets NVS and re-pins the build's
+defaults), or `erase` then reflash. If a flashed board does not show the expected `debug_server` or broker, check
+NVS first. `pio run -e atom-echo-public` builds the secret-free image; it only suits an already-pinned board. A board stuck in setup mode (amber/red breathing LED) is flashable over
 OTA at 192.168.4.1 from a machine joined to its `whistle-echo-setup-xxxx` AP (password = OTA password), or by USB.
 
 ## secrets.ini

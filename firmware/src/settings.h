@@ -1,6 +1,7 @@
 // Runtime settings (Wi-Fi, MQTT, server) and the boot state that drives setup mode.
-// A value is the NVS override if the setup portal saved one, else the build-time default from secrets.ini, so a
-// fresh OTA flash keeps stored settings and an untouched field still follows secrets.ini.
+// NVS is the source of truth. The first boot of a build that has not yet "pinned" (NVS flag `pinned`) writes every
+// field there from the effective values (build-time defaults from secrets.ini, overlaid by any saved override), so
+// the board keeps working when later flashed with a secret-free build whose defaults are empty.
 #pragma once
 #include <Arduino.h>
 
@@ -14,14 +15,16 @@ struct Settings {
   uint16_t mqtt_port;
   char server[97];  // host:port or http(s)://host[:port]; empty = no server
   char device_token[65];
+  char hostname[33];      // mDNS / Wi-Fi hostname; default whistle-<node> where <node> is the last 3 MAC bytes
+  char ota_password[65];  // ArduinoOTA, and the setup AP's WPA2 key when >= 8 characters
 };
 
 extern Settings cfg;  // loaded once by load(); only the portal changes it (then reboots)
 
 Settings defaults();
 void load();
-void save(const Settings& s);  // keeps only the fields that differ from defaults()
-void clear_overrides();
+void save(const Settings& s);  // writes every field
+void clear_overrides();         // forgets NVS, so the build defaults are pinned again
 
 // Fields the last failed verification pointed at; bit = portal field.
 enum Field : uint8_t { F_SSID = 1, F_WPASS = 2, F_MHOST = 4, F_MPORT = 8, F_MUSER = 16, F_MPASS = 32, F_SERVER = 64 };

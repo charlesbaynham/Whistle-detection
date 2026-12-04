@@ -90,7 +90,7 @@ String json_safe(const char* in) {
 }
 
 String device_json() {
-  return String("{\"identifiers\":[\"") + uid + "\"],\"name\":\"" HOSTNAME
+  return String("{\"identifiers\":[\"") + uid + "\"],\"name\":\"" + settings::cfg.hostname +
          "\",\"manufacturer\":\"M5Stack\",\"model\":\"ATOM Echo\",\"sw_version\":\"" GIT_REV "\"}";
 }
 
@@ -143,7 +143,7 @@ void publish_discovery() {
   publish_sensor_config("level_dbfs", "Mic level", "dBFS", "");
   publish_sensor_config("band_median_db", "Noise floor", "dB", "");
   pub(t_info,
-      String("{\"v\":1,\"node\":\"") + node + "\",\"host\":\"" HOSTNAME "\",\"fw\":\"" GIT_REV "\",\"ip\":\"" +
+      String("{\"v\":1,\"node\":\"") + node + "\",\"host\":\"" + settings::cfg.hostname + "\",\"fw\":\"" GIT_REV "\",\"ip\":\"" +
           WiFi.localIP().toString() + "\"}",
       true);
 }
