@@ -79,6 +79,7 @@ struct Job {
   int n_notes;
   String intervals;
   uint32_t detected_ms;
+  cmd::LearnReply learn;  // set when the server took the clip as a learn-session take
 };
 QueueHandle_t jobs;
 
@@ -88,6 +89,7 @@ std::atomic<int> led_result{0};          // 1 detected, -1 rejected/error
 std::atomic<uint32_t> led_result_ms{0};
 std::atomic<int> beep_result{0};         // a Result, played (once) by loop()
 std::atomic<bool> uploading{false};
+std::atomic<int> learn_take_n{0}, learn_take{0};  // server verdict on a learn take: +1 usable, -1 bad; consumed by loop()
 
 // Debug mode: ha::debug_active is the mode (owned by loop()); the generation tells the network task a new
 // session began, `debug_start` is the first sample to stream.
@@ -450,6 +452,12 @@ bool post_trigger(Job& j) {
   if (reply.isEmpty()) return false;
   const bool detected = reply.indexOf("\"detected\":true") >= 0;
   Serial.printf("server: %s\n", reply.c_str());
+  j.learn = cmd::parse_learn_reply(reply.c_str());
+  if (j.learn.present) {
+    learn_take_n = j.learn.n;
+    learn_take = j.learn.ok ? 1 : -1;
+    return true;
+  }
   const String label = json_str(reply, "label"), veto = json_str(reply, "veto");
   ha::publish_detection({detected ? label.c_str() : "rejected", json_num(reply, "rho"), j.level_db, j.n_notes,
                          j.intervals, j.detected_ms, veto.isEmpty() ? nullptr : veto.c_str()});
@@ -602,7 +610,7 @@ void net_task(void*) {
       }
       // A published detection is beeped when HA's feedback arrives (or doesn't).
       if (!ok) beep_result = SERVER_ERROR;
-      else if (!ha::awaiting_feedback()) beep_result = led_result.load();
+      else if (!j->learn.present && !ha::awaiting_feedback()) beep_result = led_result.load();
     }
     delete j;
   }
@@ -741,7 +749,8 @@ void on_event(const wd::Event& e) {
   String& s = j->json;
   s.reserve(1200);
   char b[160];
-  s += "{\"host\":\"" HOSTNAME "\",\"fw\":\"" GIT_REV "\",\"notes\":[";
+  snprintf(b, sizeof b, "{\"host\":\"" HOSTNAME "\",\"node\":\"%s\",\"fw\":\"" GIT_REV "\",\"notes\":[", ha::node_id());
+  s += b;
   int32_t note_frames = 0;
   for (int i = 0; i < e.n; i++) {
     const wd::Note& n = e.notes[i];
@@ -924,6 +933,56 @@ void play_patterns() {
   Serial.printf("patterns: done%s\n", audio_ok ? "" : ", mic did not restart");
 }
 
+// ---- learn mode ----
+// Started by HA's `learn_start` while a server learn session waits for this node (docs/addon.md "Learn sessions"). The
+// server answers each uploaded clip with whether it was a usable take; the clips are takes, not detections.
+struct Learn {
+  bool active;
+  int takes, n;
+  uint32_t deadline_ms;
+} learn = {};
+
+void learn_beep(const int* freqs, int n) {
+  audio_ok = beep(freqs, n);
+  last_read = millis();
+}
+
+void learn_end(const char* why, const int* cue = nullptr, int cue_n = 0) {
+  learn.active = false;
+  ha::learn_n = -1;
+  Serial.printf("learn: %s after %d of %d takes\n", why, learn.n, learn.takes);
+  if (cue) learn_beep(cue, cue_n);
+}
+
+void learn_update() {
+  static const int PROMPT[] = {1000, 1400}, DONE[] = {1200, 1600, 2100}, TIMEOUT[] = {500, 400}, BAD[] = {400};
+  const int req = ha::learn_request.exchange(0);
+  if (req > 0 && (!HAVE_SERVER || ha::debug_active.load())) Serial.println("learn: needs a server and no debug mode, ignored");
+  else if (req > 0) {
+    learn = {true, ha::learn_takes.load(), 0, millis() + uint32_t(ha::learn_timeout_s.load()) * 1000};
+    ha::learn_n = 0;
+    Serial.printf("learn: start, %d takes within %d s\n", learn.takes, ha::learn_timeout_s.load());
+    learn_beep(PROMPT, 2);
+  } else if (req < 0 && learn.active) learn_end("stopped");
+  if (!learn.active) return;
+
+  if (const int take = learn_take.exchange(0)) {
+    learn.n = learn_take_n.load();
+    ha::learn_n = learn.n;
+    led_result = take;
+    led_result_ms = millis();
+    neopixelWrite(PIN_LED, take < 0 ? 64 : 0, take > 0 ? 64 : 0, 0);
+    if (learn.n >= learn.takes) return learn_end("complete", DONE, 3);
+    if (take < 0) learn_beep(BAD, 1);
+    else {
+      int ticks[8];
+      std::fill_n(ticks, 8, 1500);
+      learn_beep(ticks, std::min(learn.n, 8));
+    }
+    led_result_ms = millis();
+  } else if (int32_t(millis() - learn.deadline_ms) > 0) learn_end("timed out", TIMEOUT, 2);
+}
+
 void led_update(float level_dbfs) {
   const uint32_t now = millis();
   const int res = led_result.load();
@@ -935,6 +994,7 @@ void led_update(float level_dbfs) {
   else if (now < no_patterns_until_ms) neopixelWrite(PIN_LED, 40, 30, 0);
   else if (res && now - led_result_ms.load() < 1500) neopixelWrite(PIN_LED, res < 0 ? 64 : 0, res > 0 ? 64 : 0, 0);
   else if (uploading) neopixelWrite(PIN_LED, 40, 30, 0);
+  else if (learn.active) neopixelWrite(PIN_LED, 0, 0, 8 + 56 * abs(int(now % 1200) - 600) / 600);
   else {
     // -70 dBFS -> off, -20 dBFS -> full blue.
     const float frac = constrain((level_dbfs + 70.f) / 50.f, 0.f, 1.f);
@@ -1067,7 +1127,9 @@ void loop() {
     delay(10);
     return;
   }
-  switch (ha::feedback.exchange(ha::NONE)) {
+  learn_update();
+  if (!audio_ok) return;
+  switch (learn.active ? ha::NONE : ha::feedback.exchange(ha::NONE)) {
     case ha::OK: beep_result = DETECTED; break;
     case ha::NO_ACTION: beep_result = NO_ACTION; break;
     case ha::DUP: Serial.println("feedback: dup (another room heard it louder)"); break;  // stay quiet

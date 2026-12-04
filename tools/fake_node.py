@@ -10,16 +10,26 @@ Each node publishes discovery, status, info and telemetry. Press Enter to make e
 whistle at a different level (as if heard from different rooms); type a label first to use that label, or
 `rejected`. `--every S` does it automatically. Node ids are `f0000N`, so they never clash with real boards.
 
+Learn mode (`learn_start`, docs/mqtt.md): the node publishes `learn` state and every few seconds takes a take.
+With `--server http://host:8000` (and `--token`) each take is a synthesised three-note whistle uploaded to
+`/api/device/trigger` with `node` in its meta, so a real learn session on the server can be driven end to end;
+without it the takes are accepted locally. `--bad-take N` makes the Nth take of a session a silent clip.
+
 The message builders are plain functions so tests can check them without a broker.
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import json
+import math
 import random
+import struct
 import threading
 import time
+import urllib.request
+import wave
 
 SCHEMA = 1
 DEBUG_TIMEOUT_S = 600  # firmware's DEBUG_TIMEOUT_MS
@@ -34,7 +44,7 @@ def node_ids(n: int) -> list[str]:
 
 def topics(node: str) -> dict[str, str]:
     base = f"whistle/{node}"
-    return {k: f"{base}/{k}" for k in ("status", "info", "cmd", "detection", "telemetry", "feedback", "debug")}
+    return {k: f"{base}/{k}" for k in ("status", "info", "cmd", "detection", "telemetry", "feedback", "debug", "learn")}
 
 
 def device(node: str) -> dict:
@@ -132,6 +142,36 @@ def detection(seq: int, label: str, level: float, score: float | None, intervals
     }
 
 
+def learn_state(n: int | None, takes: int) -> dict:
+    """The `learn` topic: n is the usable takes so far, None when not learning."""
+    return {"v": SCHEMA, "active": n is not None, "n": n or 0, "takes": takes}
+
+
+def whistle_wav(silent: bool = False, rate: int = 16000) -> bytes:
+    """A clip of three rising-falling whistle notes (1.4, 2.2, 1.8 kHz), or silence."""
+    samples = []
+    for hz in (0, 1400, 0, 2200, 0, 1800, 0):
+        n = int(rate * (0.15 if hz == 0 else 0.3))
+        samples += [0 if silent or hz == 0 else int(9000 * math.sin(2 * math.pi * hz * i / rate)) for i in range(n)]
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate)
+        w.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+    return buf.getvalue()
+
+
+def trigger_form(node: str, wav: bytes) -> tuple[bytes, str]:
+    """Multipart body for /api/device/trigger as the firmware sends it: audio, then meta with `node`."""
+    boundary = "----fakenode"
+    meta = json.dumps({"host": f"whistle-fake-{node}", "node": node, "fw": "fake", "n_notes": 3, "overrun": False})
+    parts = [
+        f'--{boundary}\r\nContent-Disposition: form-data; name="audio"; filename="clip.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode()
+        + wav,
+        f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="meta"\r\n\r\n{meta}\r\n--{boundary}--\r\n'.encode(),
+    ]
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
 def telemetry(node_index: int, uptime: float) -> dict:
     return {
         "host": f"whistle-fake-{node_index}",
@@ -152,6 +192,8 @@ class FakeNode:
         self.types = list(BASE_TYPES)
         self.seq = 0
         self._debug_timer = None
+        self.server, self.token, self.bad_take = args.server, args.token, args.bad_take
+        self._learn_stop = threading.Event()
         self.c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"whistle_{node}")
         if args.user:
             self.c.username_pw_set(args.user, args.password)
@@ -192,10 +234,42 @@ class FakeNode:
                 self._debug_timer = threading.Timer(DEBUG_TIMEOUT_S, self._pub, (self.t["debug"], "OFF", True))
                 self._debug_timer.start()
             print(f"[{self.node}] debug stream {'ON' if on else 'OFF'}")
+        elif msg.topic == self.t["cmd"] and "learn_" in body:
+            self._on_learn_cmd(body)
         elif msg.topic == self.t["cmd"]:
             print(f"[{self.node}] cmd {body} -> {'BEEP BEEP BEEP' if 'identify' in body else 'ignored'}")
         elif msg.topic == self.t["feedback"]:
             print(f"[{self.node}] feedback {body}")
+
+    def _on_learn_cmd(self, body: str):
+        cmd = json.loads(body)
+        self._learn_stop.set()  # ends a session still running
+        if cmd["cmd"] == "learn_start":
+            self._learn_stop = threading.Event()
+            threading.Thread(target=self._learn, args=(cmd.get("takes", 3), cmd.get("timeout_s", 90), self._learn_stop),
+                             daemon=True).start()
+
+    def _upload_take(self, silent: bool) -> dict:
+        if not self.server:
+            return {"learn": {"n": 0, "ok": not silent}}
+        body, ctype = trigger_form(self.node, whistle_wav(silent))
+        req = urllib.request.Request(f"{self.server}/api/device/trigger", body, {"Content-Type": ctype, "X-Whistle-Token": self.token or ""})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+
+    def _learn(self, takes: int, timeout_s: float, stop: threading.Event):
+        n, attempt, deadline = 0, 0, time.time() + timeout_s
+        self._pub(self.t["learn"], learn_state(0, takes))
+        print(f"[{self.node}] learn: start, {takes} takes ('BEEP BEEP' prompt)")
+        while n < takes and time.time() < deadline and not stop.wait(3):
+            attempt += 1
+            reply = self._upload_take(silent=attempt == self.bad_take).get("learn")
+            ok = bool(reply and reply["ok"])
+            n = reply["n"] if self.server and reply else n + ok
+            print(f"[{self.node}] learn: take {attempt} {'ok' if ok else 'BAD'}, {n}/{takes}")
+            self._pub(self.t["learn"], learn_state(n, takes))
+        print(f"[{self.node}] learn: {'complete' if n >= takes else 'stopped or timed out'}")
+        self._pub(self.t["learn"], learn_state(None, takes))
 
     def report(self, label: str, level: float, score: float | None, intervals: list[float]):
         etype = sanitize(label)
@@ -229,6 +303,9 @@ def main():
     ap.add_argument("--label", default="high_low_high", help="default label for detections")
     ap.add_argument("--every", type=float, help="report a whistle every S seconds instead of on Enter")
     ap.add_argument("--count", type=int, help="with --every: stop after this many whistles")
+    ap.add_argument("--server", help="whistle-lab URL; learn takes are uploaded there (else accepted locally)")
+    ap.add_argument("--token", help="X-Whistle-Token for --server")
+    ap.add_argument("--bad-take", type=int, default=0, help="make this take (1-based) of a learn session unusable")
     ap.add_argument("--remove", action="store_true", help="clear the simulated nodes' retained topics and exit")
     args = ap.parse_args()
 

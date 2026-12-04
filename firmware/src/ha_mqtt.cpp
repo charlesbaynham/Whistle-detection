@@ -18,6 +18,7 @@ std::atomic<bool> identify_requested{false};
 std::atomic<int> feedback{NONE};
 std::atomic<int> debug_request{0};
 std::atomic<bool> debug_active{false};
+std::atomic<int> learn_request{0}, learn_takes{0}, learn_timeout_s{0}, learn_n{-1};
 
 namespace {
 constexpr int SCHEMA = 1;
@@ -30,8 +31,9 @@ PubSubClient mqtt(tcp);
 char node[7];            // last 3 MAC bytes, hex
 char base[24];           // whistle/<node>
 char uid[16];            // whistle_<node>
-char t_status[40], t_cmd[40], t_detection[48], t_telemetry[48], t_info[40], t_feedback[48], t_debug[40];
+char t_status[40], t_cmd[40], t_detection[48], t_telemetry[48], t_info[40], t_feedback[48], t_debug[40], t_learn[40];
 int debug_published = -1;  // -1: the switch's state topic needs (re)publishing
+int learn_published = -1;
 
 // Event types HA has been told about. HA drops events whose type isn't in the discovery config, so a new
 // server label is added (and persisted) before its first event is published.
@@ -146,6 +148,27 @@ void publish_discovery() {
       true);
 }
 
+void on_cmd(const cmd::Cmd& c) {
+  switch (c.kind) {
+    case cmd::IDENTIFY: identify_requested = true; break;
+    case cmd::DEBUG_ON: debug_request = 1; break;
+    case cmd::DEBUG_OFF: debug_request = -1; break;
+    case cmd::LEARN_START:
+      learn_takes = c.takes;
+      learn_timeout_s = c.timeout_s;
+      learn_request = 1;
+      break;
+    case cmd::LEARN_STOP: learn_request = -1; break;
+    case cmd::REBOOT:
+      mqtt.publish(t_status, "offline", true);
+      mqtt.disconnect();
+      delay(200);
+      ESP.restart();
+      break;
+    case cmd::UNKNOWN: Serial.println("mqtt: unknown cmd");
+  }
+}
+
 void on_message(char* topic, uint8_t* payload, unsigned len) {
   String msg;
   msg.reserve(len);
@@ -161,17 +184,7 @@ void on_message(char* topic, uint8_t* payload, unsigned len) {
     feedback = msg.indexOf("\"ok\"") >= 0 ? OK : msg.indexOf("\"dup\"") >= 0 ? DUP : NO_ACTION;
     return;
   }
-  if (!strcmp(topic, t_cmd)) {
-    if (msg.indexOf("\"identify\"") >= 0 || msg == "identify") identify_requested = true;
-    else if (msg.indexOf("\"debug_on\"") >= 0) debug_request = 1;
-    else if (msg.indexOf("\"debug_off\"") >= 0) debug_request = -1;
-    else if (msg.indexOf("\"reboot\"") >= 0 || msg == "reboot") {
-      mqtt.publish(t_status, "offline", true);
-      mqtt.disconnect();
-      delay(200);
-      ESP.restart();
-    } else Serial.println("mqtt: unknown cmd");
-  }
+  if (!strcmp(topic, t_cmd)) on_cmd(cmd::parse(msg.c_str()));
 }
 
 void try_connect() {
@@ -192,16 +205,19 @@ void try_connect() {
   mqtt.subscribe(t_feedback, 1);
   mqtt.subscribe("homeassistant/status", 1);
   debug_published = -1;
+  learn_published = -1;
   publish_discovery();
 }
 }  // namespace
 
+const char* node_id() { return node; }
+
 void setup() {
-  enabled = *settings::cfg.wifi_ssid && *settings::cfg.mqtt_host;
-  if (!enabled) return;
   uint8_t mac[6];
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
   snprintf(node, sizeof node, "%02x%02x%02x", mac[3], mac[4], mac[5]);
+  enabled = *settings::cfg.wifi_ssid && *settings::cfg.mqtt_host;
+  if (!enabled) return;
   snprintf(uid, sizeof uid, "whistle_%s", node);
   snprintf(base, sizeof base, "whistle/%s", node);
   snprintf(t_status, sizeof t_status, "%s/status", base);
@@ -211,6 +227,7 @@ void setup() {
   snprintf(t_telemetry, sizeof t_telemetry, "%s/telemetry", base);
   snprintf(t_feedback, sizeof t_feedback, "%s/feedback", base);
   snprintf(t_debug, sizeof t_debug, "%s/debug", base);
+  snprintf(t_learn, sizeof t_learn, "%s/learn", base);
   boot_nonce = esp_random() & 0xffff;
   load_types();
   mqtt.setServer(settings::cfg.mqtt_host, settings::cfg.mqtt_port);
@@ -228,6 +245,13 @@ void poll() {
   mqtt.loop();
   const int dbg = debug_active.load();
   if (dbg != debug_published && mqtt.connected() && mqtt.publish(t_debug, dbg ? "ON" : "OFF", true)) debug_published = dbg;
+  const int ln = learn_n.load();
+  if (ln != learn_published && mqtt.connected()) {
+    char b[64];
+    snprintf(b, sizeof b, "{\"v\":1,\"active\":%s,\"n\":%d,\"takes\":%d}", ln < 0 ? "false" : "true", max(ln, 0),
+             learn_takes.load());
+    if (mqtt.publish(t_learn, b, false)) learn_published = ln;
+  }
   if (*pending_id && millis() - pending_since > FEEDBACK_MS) {
     Serial.printf("mqtt: no feedback for %s\n", pending_id);
     *pending_id = 0;

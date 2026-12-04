@@ -67,7 +67,7 @@ and fail for lack of memory (seen 2026-11-27).
 
 `debug_server = host:port` or `https://host` in `secrets.ini` (empty: no uploads; optional `device_token` is sent as `X-Whistle-Token` and must match the server's `WHISTLE_DEVICE_TOKEN` env var). The device POSTs:
 
-- `/api/device/trigger`: the WAV plus JSON (notes with start/dur/Hz/prominence/concentration,
+- `/api/device/trigger`: the WAV plus JSON (`node` = the MQTT node id, notes with start/dur/Hz/prominence/concentration,
   intervals, timings, heap, RSSI, firmware rev). The server saves it to dataset `device-triggers`,
   runs `detect.detect` against the `default` templates and replies `{detected, label, rho, veto}`.
 - `/api/device/heartbeat` every 10 s: frame, note, event and trigger counts, tonal fraction, level,
@@ -86,7 +86,10 @@ With `mqtt_host` set in `secrets.ini`, `src/ha_mqtt.cpp` connects to the broker 
 trigger: the server's label, or `rejected`. Without a `debug_server` it sends every ≥3-note trigger as
 `trigger`. Heartbeats also go to `whistle/<node>/telemetry` and feed diagnostic sensors. The Identify button
 beeps 3 times on the speaker (the mic is off for ~1 s, since they share I2S0 and GPIO33) and holds the LED
-white for 5 s. Protocol: `../docs/mqtt.md`. Give each node its own broker user.
+white for 5 s. Learn mode (`learn_start` / `learn_stop`, `lib/whistle_cmd` parses the cmds and the server's `learn`
+reply; `tools/cmd_test.cpp` is its native test): LED pulses blue, clips upload as learn-session takes (`node` in the
+trigger meta) and feedback beeps are replaced by a green or red flash plus `n` ticks (one low beep for a bad take);
+see `../docs/mqtt.md`. Protocol: `../docs/mqtt.md`. Give each node its own broker user.
 
 ## Pins
 
