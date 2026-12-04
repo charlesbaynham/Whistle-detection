@@ -133,8 +133,18 @@ caches the newest one and serves it to nodes ([docs/addon.md](../docs/addon.md#f
 
 Full procedure and troubleshooting: `.claude/skills/flash-board/SKILL.md`.
 
-## OTA choice
+## OTA
 
-ArduinoOTA (espota, push from a machine on the LAN) for now: no infrastructure, PlatformIO does it
-natively. Once there are several room nodes, switch to HTTP pull (`HTTPUpdate` against a firmware
-image + version file on the local HTTPS server) so CI or one command updates them all.
+Two paths, which refuse each other while one runs (`ota.h`):
+
+- ArduinoOTA (espota, push from a machine on the LAN): `pio run -e atom-echo-ota -t upload`, or `scripts/flash.sh`.
+- HTTP pull, for many nodes: the MQTT cmd `ota` (docs/mqtt.md#ota) with URL, SHA-256 and size. The node
+  (`ota.cpp`) stops the mic, streams the image into the inactive slot hashing as it goes (1 KB buffer, header
+  `X-Whistle-Token`), checks size and hash before `Update.end()`, reports progress on `whistle/<node>/ota`
+  and reboots. A failed pull leaves the running image alone and resumes detection. LED magenta, as for ArduinoOTA.
+
+Rollback: the arduino-esp32 build has the bootloader's app rollback enabled. `verifyRollbackLater()` stops the core
+from validating a new image at boot; `loop()` does it (`ota::mark_healthy`) once Wi-Fi, MQTT (if configured) and the
+mic are up. An image that resets before that (crash, Wi-Fi never joins, setup portal) is dropped by the bootloader in
+favour of the previous slot, and the node reports `rolled_back` on its `ota` topic. This applies to ArduinoOTA and
+HTTP images alike (a USB flash is not on trial).

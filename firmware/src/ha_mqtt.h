@@ -6,6 +6,7 @@
 #include <atomic>
 
 #include "cmd.h"
+#include "ota_cmd.h"
 
 namespace ha {
 
@@ -46,5 +47,11 @@ extern std::atomic<bool> debug_active;
 // the network task, consumed by loop(), which owns the mode. learn_n is loop()'s answer: -1 when not learning, else
 // the usable takes so far; poll() publishes changes to the `learn` topic.
 extern std::atomic<int> learn_request, learn_takes, learn_timeout_s, learn_n;
+
+// HTTP-pull OTA (docs/mqtt.md, `ota`). The network task runs the pending request (ota.h), then calls ota_taken().
+const wd_ota::Cmd* ota_request();
+void ota_taken();
+void publish_ota(const char* state, int pct, const char* rev, const char* error = nullptr);  // retained
+void flush();  // before a deliberate reboot: say "offline" and let the broker see it
 
 }  // namespace ha

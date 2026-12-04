@@ -17,8 +17,9 @@ All device publishes are QoS 0 (PubSubClient's only publish QoS); subscriptions 
 | `whistle/<node>/detection` | dev→HA | no | see below; the event entity's state topic |
 | `whistle/<node>/telemetry` | dev→HA | no | the 10 s heartbeat JSON (same body the debug server gets) |
 | `whistle/<node>/feedback` | HA→dev | no | `{"v":1,"id":"<detection id>","result":"ok"\|"no_action"\|"dup"}`, from the integration, for the node's last detection; drives its beep (firmware/README.md) |
-| `whistle/<node>/cmd` | HA→dev | no | `{"cmd":"identify"}`, `{"cmd":"reboot"}` (bare `identify`/`reboot` also accepted), `{"cmd":"debug_on"}` / `{"cmd":"debug_off"}` ([debug-stream.md](debug-stream.md)), `{"cmd":"learn_start","session":"<id>","takes":3,"timeout_s":90}` / `{"cmd":"learn_stop"}` ([Learn mode](#learn-mode); started by the integration's add-pattern flow, [ha-integration.md](ha-integration.md)) |
+| `whistle/<node>/cmd` | HA→dev | no | `{"cmd":"identify"}`, `{"cmd":"reboot"}` (bare `identify`/`reboot` also accepted), `{"cmd":"debug_on"}` / `{"cmd":"debug_off"}` ([debug-stream.md](debug-stream.md)), `{"cmd":"ota",...}` ([OTA](#ota)), `{"cmd":"learn_start","session":"<id>","takes":3,"timeout_s":90}` / `{"cmd":"learn_stop"}` ([Learn mode](#learn-mode); started by the integration's add-pattern flow, [ha-integration.md](ha-integration.md)) |
 | `whistle/<node>/learn` | dev→HA | no | `{"v":1,"active":true,"n":1,"takes":3}`: published on each change while in learn mode, and `active:false` when it ends |
+| `whistle/<node>/ota` | dev→HA | yes | HTTP-pull OTA progress, see [OTA](#ota); `idle` with the running revision on every boot and connect |
 | `whistle/<node>/debug` | dev→HA | yes | `ON` / `OFF`: debug mode, the state of the debug switch; republished on every connect |
 | `homeassistant/status` | HA→dev | | `online` → node republishes discovery |
 
@@ -92,8 +93,33 @@ actions:
     target: {entity_id: light.kitchen}
 ```
 
+## OTA
+
+`{"cmd":"ota","url":"http://<host>/api/device/firmware/<rev>.bin","sha256":"<64 hex>","size":<bytes>,"rev":"<rev>"}` on
+`cmd` makes the node pull that image over plain HTTP, sending its device token as `X-Whistle-Token`. The node stops
+the mic and detector and uploads, `Update.begin(size)`, streams the body into the inactive app slot while hashing
+it, and requires the HTTP `Content-Length`, the byte count and the SHA-256 to match the command. On success it
+publishes `rebooting`, says `offline` and restarts; on any failure it aborts (the running image is untouched),
+publishes `error` and resumes normal operation. A bad or incomplete command only publishes `error`. While ArduinoOTA
+is writing, or an earlier pull is pending, the answer is `error` / `busy`; ArduinoOTA in turn is not served during a pull.
+
+`whistle/<node>/ota` (retained): `{"v":1,"state":"idle|downloading|verifying|rebooting|error","pct":N,"rev":"...","error":"..."}`.
+`pct` is the download percentage (a message per 5%, or every 10 s); `rev` is the requested revision, or the
+running one when `idle`; `error` appears only with `state` `error`: `bad_url`, `bad_sha256`, `bad_size`, `bad_rev`,
+`busy`, `connect_<n>`, `http_<code>`, `size_mismatch`, `update_begin`, `timeout`, `connection_lost`, `flash_write`,
+`sha256_mismatch`, `update_end`, or `rolled_back`. `error` stays retained until the next command or reboot.
+
+Rollback: the new image runs on trial (bootloader app rollback). The node validates it once Wi-Fi, MQTT (if
+configured) and the mic are up. If it resets before that, the bootloader boots the previous image again, which
+publishes `error` / `rolled_back` (`rev` = the revision now running). A trial that never gets to Wi-Fi (e.g. the
+node ends in the setup portal) is rolled back the same way on its next reset.
+
+The cmd carries no secret, but anyone who can publish to `whistle/<node>/cmd` can flash the node: restrict write
+access on the broker.
+
 ## Testing without a board
 
 `uv run tools/fake_node.py --broker <host> --user <u> --password <p> --nodes 3` registers three simulated
 nodes; Enter makes all of them report one whistle at different levels. `--remove` (same `--nodes`) clears
-their retained topics afterwards, which makes HA delete the devices. `tests/test_mqtt_protocol.py` checks the message builders.
+their retained topics afterwards, which makes HA delete the devices. An `ota` cmd walks through the simulated progress
+states (a `sha256` of 64 zeros ends in `sha256_mismatch`). `tests/test_mqtt_protocol.py` checks the message builders.

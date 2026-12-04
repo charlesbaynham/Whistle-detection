@@ -6,7 +6,7 @@ rejection is the priority. Three parts:
 | Part | Where | What |
 |---|---|---|
 | Server (whistle-lab) | `src/whistle_lab/`, `tests/` | FastAPI recorder + full detector (whitened spectrogram, Viterbi track search, template bank, χ²/path vetoes). Re-checks node triggers, stores labelled datasets, serves the UI. Runs as an HA add-on. |
-| Node firmware | `firmware/` | M5Stack ATOM Echo (ESP32-PICO-D4). Cheap ≥3-note trigger on-device, uploads the clip, MQTT discovery, beeps/LED feedback, Wi-Fi setup portal. See [firmware/README.md](firmware/README.md). |
+| Node firmware | `firmware/` | M5Stack ATOM Echo (ESP32-PICO-D4). Cheap ≥3-note trigger on-device, uploads the clip, MQTT discovery, beeps/LED feedback, Wi-Fi setup portal, HTTP-pull OTA with rollback. See [firmware/README.md](firmware/README.md). |
 | HA integration | `custom_components/whistle/` (HACS) | Dedups a whistle heard by several rooms into `event.whistle`, sends feedback to nodes, shows server status (connectivity, version, repair), mirrors the server's patterns as config subentries (add by whistling with review, rename/delete, services), device triggers per pattern and area. See [docs/ha-integration.md](docs/ha-integration.md). |
 
 Flow: node hears a candidate → uploads clip to the server (`/api/device/*`) → server verdict → node publishes

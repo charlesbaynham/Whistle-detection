@@ -18,6 +18,7 @@
 
 #include "detector.h"
 #include "ha_mqtt.h"
+#include "ota.h"
 #include "portal.h"
 #include "settings.h"
 
@@ -97,6 +98,7 @@ std::atomic<uint32_t> debug_gen{0}, debug_start{0}, debug_deadline{0};
 std::atomic<bool> debug_streaming{false};  // the network task has a live connection to the server
 
 bool audio_ok = false;
+bool mic_paused = false;  // loop() released the mic for an HTTP OTA
 uint32_t last_read = 0;  // millis() at the last mic read
 
 // ---- mic ----
@@ -575,6 +577,11 @@ void net_task(void*) {
   uint32_t patterns_at = 0;
   for (;;) {
     ha::poll();
+    if (const wd_ota::Cmd* c = ha::ota_request(); c && !ha::debug_active.load()) {
+      ota::run(*c);  // reboots on success
+      ha::ota_taken();
+      continue;
+    }
     if (ha::debug_active.load()) {
       stream_debug();
       continue;
@@ -636,11 +643,16 @@ void net_init() {
   WiFi.setAutoReconnect(true);
   WiFi.begin(c.wifi_ssid, c.wifi_password);
   ha::setup();
+  if (ota::boot_rolled_back()) {
+    Serial.println("ota: the previous image failed its trial and was rolled back");
+    ha::publish_ota("error", 0, GIT_REV, "rolled_back");
+  }
   HAVE_NET_TASK = HAVE_SERVER || ha::enabled;
 
   ArduinoOTA.setHostname(c.hostname);  // also advertises <hostname>.local over mDNS
   ArduinoOTA.setPassword(c.ota_password);
   ArduinoOTA.onStart([] {
+    ota::acquire(ota::ESPOTA);  // net_poll() does not call handle() while an HTTP pull runs, so this cannot clash
     i2s_driver_uninstall(MIC_PORT);
     neopixelWrite(PIN_LED, 16, 0, 16);
     Serial.println("OTA start");
@@ -708,7 +720,15 @@ void net_poll() {
     Serial.printf("wifi up: %s, OTA at %s.local, server %s\n", WiFi.localIP().toString().c_str(), settings::cfg.hostname,
                   HAVE_SERVER ? settings::cfg.server : "(none)");
   }
-  if (started) ArduinoOTA.handle();
+  if (started && ota::owner.load() != ota::HTTP) ArduinoOTA.handle();
+}
+
+// Marks the running image good once everything an OTA could have broken works: Wi-Fi, MQTT (if configured) and the mic.
+void validate_image() {
+  static bool done = false;
+  if (done || !audio_ok || WiFi.status() != WL_CONNECTED || (ha::enabled && !ha::connected())) return;
+  ota::mark_healthy();
+  done = true;
 }
 
 // ---- detection ----
@@ -1119,6 +1139,21 @@ void setup() {
 
 void loop() {
   net_poll();
+  validate_image();
+  if (ota::owner.load() == ota::HTTP) {  // the network task owns the flash: no mic, no detector
+    if (audio_ok && !mic_paused) {
+      i2s_driver_uninstall(MIC_PORT);
+      mic_paused = true;
+    }
+    neopixelWrite(PIN_LED, 16, 0, 16);
+    delay(20);
+    return;
+  }
+  if (mic_paused) {  // the pull failed
+    mic_paused = false;
+    audio_ok = resume_mic();
+    last_read = millis();
+  }
   debug_update();
   const bool debug = ha::debug_active.load();
   if (ha::identify_requested.exchange(false) && !debug) identify();
