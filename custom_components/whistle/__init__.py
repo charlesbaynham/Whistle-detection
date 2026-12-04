@@ -18,6 +18,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
 
 from .const import (
@@ -25,18 +26,22 @@ from .const import (
     CONF_CONFIDENT_DB,
     CONF_MATCH_S,
     CONF_MAX_AGE_S,
+    CONF_URL,
     DEFAULTS,
+    DOMAIN,
     IGNORED_TYPES,
+    ISSUE_SERVER_UNREACHABLE,
     SCHEMA,
     TOPIC_DETECTION,
     TOPIC_STATUS,
     device_identifier,
     node_of,
 )
+from .coordinator import ServerCoordinator
 from .dedup import Detection, Group, Grouper, Verdict
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = [Platform.EVENT]
+PLATFORMS = [Platform.EVENT, Platform.BINARY_SENSOR, Platform.SENSOR]
 
 type WhistleConfigEntry = ConfigEntry[WhistleHub]
 
@@ -57,6 +62,7 @@ class WhistleHub:
         self.grouper = Grouper(self.opt[CONF_MATCH_S], self.opt[CONF_COLLECT_S], self.opt[CONF_CONFIDENT_DB])
         self.online: set[str] = set()
         self.seen: deque[tuple[str, str]] = deque(maxlen=256)
+        self.server = ServerCoordinator(hass, entry) if entry.data.get(CONF_URL) else None
         self.listeners: list = []  # callables taking (Verdict, list[Heard])
 
     async def async_start(self, entry: WhistleConfigEntry) -> None:
@@ -134,6 +140,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: WhistleConfigEntry) -> b
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await entry.runtime_data.async_start(entry)
     entry.async_on_unload(entry.add_update_listener(_reload))
+    if server := entry.runtime_data.server:
+        await server.async_refresh()
+    else:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_SERVER_UNREACHABLE)
     return True
 
 

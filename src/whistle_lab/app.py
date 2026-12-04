@@ -16,6 +16,7 @@ import wave
 from datetime import datetime, timezone
 from pathlib import Path
 
+import hashlib
 import hmac
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
@@ -68,12 +69,19 @@ UI_CLIENT = os.environ.get("WHISTLE_UI_CLIENT", "")
 LAN_PATHS = ("/api/device/", "/health")
 
 
+def _has_api_token(request: Request) -> bool:
+    expected = os.environ.get("WHISTLE_API_TOKEN", "")
+    scheme, _, given = request.headers.get("authorization", "").partition(" ")
+    return bool(expected) and scheme.lower() == "bearer" and hmac.compare_digest(given.encode(), expected.encode())
+
+
 @app.middleware("http")
 async def lan_port_serves_devices_only(request: Request, call_next):
     """In the HA add-on the UI is reached only through Ingress (HA-authenticated, from WHISTLE_UI_CLIENT); the
     same port is open on the LAN for the nodes, so everything else is refused from any other address."""
     client = request.client.host if request.client else ""
-    if UI_CLIENT and client != UI_CLIENT and not request.url.path.startswith(LAN_PATHS):
+    api_ok = request.url.path.startswith("/api/") and _has_api_token(request)
+    if UI_CLIENT and client != UI_CLIENT and not api_ok and not request.url.path.startswith(LAN_PATHS):
         return PlainTextResponse("whistle-lab UI is only served through Home Assistant", status_code=403)
     return await call_next(request)
 
@@ -81,6 +89,21 @@ async def lan_port_serves_devices_only(request: Request, call_next):
 @app.get("/api/version")
 def version():
     return {"version": VERSION}
+
+
+@app.get("/api/status")
+def status():
+    try:
+        tpls = _templates("default")
+    except HTTPException:
+        tpls = {}
+    digest = hashlib.sha256()
+    for label, t in sorted(tpls.items()):
+        digest.update(label.encode())
+        for key in ("steps", "durations", "onsets"):
+            digest.update(t[key].round(3).tobytes())
+        digest.update(f"{t['f0_hz']:.1f}{t['n_examples']}".encode())
+    return {"version": VERSION, "patterns_etag": digest.hexdigest()[:16], "n_patterns": len(tpls)}
 
 
 @app.get("/health")

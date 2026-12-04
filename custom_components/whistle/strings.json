@@ -4,9 +4,28 @@
       "user": {
         "title": "Whistle",
         "description": "Turns detections from whistle nodes (MQTT) into one house-wide event.whistle, with the room it was heard in."
+      },
+      "hassio_confirm": {
+        "title": "Whistle lab add-on",
+        "description": "Connect to the Whistle lab add-on at {url}?"
+      },
+      "reconfigure": {
+        "title": "Whistle lab server",
+        "description": "Address and API token of the whistle-lab server (the add-on's discovery fills these in automatically).",
+        "data": {
+          "url": "Server URL",
+          "api_token": "API token"
+        }
       }
     },
-    "abort": {"already_configured": "Already set up."}
+    "error": {
+      "cannot_connect": "Could not reach the server at that URL.",
+      "invalid_auth": "The server refused the API token."
+    },
+    "abort": {
+      "already_configured": "Already set up.",
+      "reconfigure_successful": "Server updated."
+    }
   },
   "options": {
     "step": {
@@ -19,6 +38,20 @@
           "max_age_s": "Drop detections older than (s)"
         }
       }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "server_connected": {"name": "Server connected"}
+    },
+    "sensor": {
+      "server_version": {"name": "Server version"}
+    }
+  },
+  "issues": {
+    "server_unreachable": {
+      "title": "Whistle server unreachable",
+      "description": "The whistle-lab server at {url} has not answered for several checks. Whistles are still deduplicated and fired, but pattern features need the server. Check that the Whistle lab add-on is running."
     }
   }
 }

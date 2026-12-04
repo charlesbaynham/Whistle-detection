@@ -17,6 +17,15 @@ Needs an x86-64-v2 CPU (numpy). On VM 103 that is the `x86-64-v2-AES` CPU type.
 - Host port 8000: `/api/device/*` and `/health` only, for the nodes (`debug_server = <HA IP>:8000`). Every other
   path is refused there (`WHISTLE_UI_CLIENT` in [the Dockerfile](../Dockerfile)).
 
+## API token and discovery
+
+On start, `python -m whistle_lab.supervisor` ([run.sh](../addon/run.sh)) creates `/data/api_token` if missing and exports
+it as `WHISTLE_API_TOKEN`. A client sending `Authorization: Bearer <token>` may use any `/api/` route from any
+address (the UI itself still only through Ingress). It also POSTs `{service: whistle, config: {host, port, api_token}}`
+to the Supervisor's `/discovery` on every start (failures are logged, never fatal), which makes HA offer the
+integration, or update the URL and token of an existing entry. `GET /api/status` returns `version`, `patterns_etag`
+(hash of the `default` dataset's templates) and `n_patterns`; the integration polls it.
+
 ## Data
 
 `/data/whistle/<dataset>/` (same layout as `$WHISTLE_DATA_DIR` on the standalone server), included in HA backups
