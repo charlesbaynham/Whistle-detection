@@ -64,21 +64,26 @@ Options (Configure on the integration): `collect_s` 1.5, `match_s` 0.4, `confide
 
 ## Automations
 
+Use the Whistle device's trigger: **Device → Whistle → "<pattern> whistled"**, optionally with **Only in this area**.
+
 ```yaml
 triggers:
-  - trigger: state
-    entity_id: event.whistle
-    not_from: unavailable
-conditions:
-  - "{{ trigger.to_state.attributes.event_type == 'high_low_high' }}"
-  - "{{ trigger.to_state.attributes.room == 'Kitchen' }}"
+  - trigger: device
+    domain: whistle
+    device_id: <Whistle service device>
+    type: heard
+    subtype: high_low_high   # pattern slug
+    area_id: kitchen         # optional; omit for house-wide
 actions:
   - action: light.toggle
-    target: {area_id: "{{ trigger.to_state.attributes.area_id }}"}
+    target: {area_id: "{{ trigger.event.data.area_id }}"}
 ```
 
-Drop the room condition for a house-wide pattern; target `area_id` from the event to act in whichever room
-the whistle came from.
+Subtypes are the library slugs plus every type already heard. Triggers exist only on the Whistle service device,
+not on the node devices. They fire from the `whistle_heard` bus event, fired together with `event.whistle`:
+`pattern`, `room`, `area_id`, `room_confident`, `node`, `level`, `score`, `heard_by`. Feedback to the nodes
+counts these automations like ones triggered on `event.whistle`. A template on `event.whistle`'s attributes
+(`trigger.to_state.attributes.event_type`, `.room`) still works.
 
 ## Not yet
 

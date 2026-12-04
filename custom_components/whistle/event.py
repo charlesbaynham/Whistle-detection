@@ -6,7 +6,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.storage import Store
 
 from . import Heard, WhistleConfigEntry
-from .const import DOMAIN
+from .const import DOMAIN, EVENT_HEARD
 from .dedup import Verdict
 from .entity import service_device
 
@@ -58,17 +58,16 @@ class HouseWhistle(EventEntity):
             self.store.async_delay_save(lambda: self.seen_types, 1)
             self.refresh_event_types()
         top = heard[0]
-        self._trigger_event(
-            verdict.event_type,
-            {
-                "room": top.room,
-                "area_id": top.area_id,
-                "room_confident": verdict.confident,
-                "node": top.node,
-                "level": top.level,
-                "score": top.score,
-                "heard_by": [vars(h) for h in heard],
-            },
-        )
+        data = {
+            "room": top.room,
+            "area_id": top.area_id,
+            "room_confident": verdict.confident,
+            "node": top.node,
+            "level": top.level,
+            "score": top.score,
+            "heard_by": [vars(h) for h in heard],
+        }
+        self._trigger_event(verdict.event_type, data)
+        self.hass.bus.async_fire(EVENT_HEARD, {"pattern": verdict.event_type, **data})
         self.async_write_ha_state()
         self.hass.async_create_task(self.hub.async_feedback(verdict, self.entity_id, self._attr_event_types))

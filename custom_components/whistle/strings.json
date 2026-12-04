@@ -121,5 +121,13 @@
         }
       }
     }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "heard": "{subtype} whistled"
+    },
+    "extra_fields": {
+      "area_id": "Only in this area"
+    }
   }
 }

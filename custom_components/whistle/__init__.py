@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import voluptuous as vol
 from homeassistant.components import mqtt
 from homeassistant.components.automation import DATA_COMPONENT as AUTOMATIONS
-from homeassistant.components.automation import automations_with_entity
+from homeassistant.components.automation import automations_with_device, automations_with_entity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, callback
@@ -20,6 +20,7 @@ from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError, Se
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.typing import ConfigType
@@ -122,8 +123,11 @@ class WhistleHub:
 
     def handled(self, event_type: str, entity_id: str, known_types: list[str]) -> bool:
         """Whether an enabled automation on `entity_id` acts on `event_type`: one that names it, or one that
-        names no known pattern at all (a catch-all). A guess from the config text, not an evaluation."""
-        for eid in automations_with_entity(self.hass, entity_id):
+        names no known pattern at all (a catch-all). A guess from the config text, not an evaluation.
+        Device triggers on the Whistle device count like triggers on `entity_id`."""
+        entity = er.async_get(self.hass).async_get(entity_id)
+        by_device = automations_with_device(self.hass, entity.device_id) if entity and entity.device_id else []
+        for eid in {*automations_with_entity(self.hass, entity_id), *by_device}:
             automation = self.hass.data[AUTOMATIONS].get_entity(eid)
             if automation is None or self.hass.states.is_state(eid, "off"):
                 continue
