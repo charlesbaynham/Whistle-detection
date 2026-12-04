@@ -40,17 +40,45 @@
             "data": {
               "label": "Name"
             }
+          },
+          "user": {
+            "title": "Add pattern by whistling",
+            "description": "Pick the node you will whistle at and name the pattern. Whistle it three times when the node prompts you.",
+            "data": {
+              "label": "Name",
+              "node": "Node"
+            }
+          },
+          "takes": {
+            "title": "Whistle now",
+            "progress": {
+              "takes": "Whistle the pattern {takes} times at {node}, waiting for its prompt each time. Recording \"{label}\"..."
+            }
+          },
+          "review": {
+            "title": "{label}",
+            "description": "{agreement}\n\n{too_close}\n\n{false_alarms}",
+            "menu_options": {
+              "accept": "Add pattern",
+              "accept_anyway": "Add anyway (checks failed)",
+              "discard": "Discard"
+            }
           }
         },
         "error": {
           "label_exists": "A pattern with this name already exists.",
-          "cannot_connect": "Could not reach the whistle-lab server."
+          "cannot_connect": "Could not reach the whistle-lab server.",
+          "label_exists_or_node_busy": "A pattern with this name exists, or this node is already learning."
         },
         "abort": {
-          "learn_in_panel": "New patterns are recorded in the Whistle panel (coming soon); they then appear here.",
           "no_server": "No whistle-lab server is configured.",
           "pattern_gone": "This pattern no longer exists on the server.",
-          "reconfigure_successful": "Pattern renamed."
+          "reconfigure_successful": "Pattern renamed.",
+          "no_nodes": "No whistle node is online.",
+          "learn_expired": "No usable takes arrived in time.",
+          "learn_failed": "The learn session failed on the server.",
+          "learn_discarded": "Discarded; nothing was added.",
+          "learn_accepted": "The pattern was added."
         }
       }
     }
@@ -118,6 +146,20 @@
         "node": {
           "name": "Node",
           "description": "The node id, e.g. f00001 (the middle part of its whistle/<node>/ topics)."
+        }
+      }
+    },
+    "learn": {
+      "name": "Learn pattern",
+      "description": "Start learning a pattern from a node. Returns the server's learn session id; the takes are reviewed with the Add pattern flow or the server's API.",
+      "fields": {
+        "label": {
+          "name": "Name",
+          "description": "The new pattern's name."
+        },
+        "node": {
+          "name": "Node",
+          "description": "The node id to whistle at, e.g. f00001."
         }
       }
     }

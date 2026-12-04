@@ -24,3 +24,15 @@ identify:
       example: f00001
       selector:
         text:
+learn:
+  fields:
+    label:
+      required: true
+      example: Doorbell
+      selector:
+        text:
+    node:
+      required: true
+      example: f00001
+      selector:
+        text:

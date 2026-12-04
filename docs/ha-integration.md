@@ -52,13 +52,22 @@ and removing subentries to match; the server wins. Two labels with the same slug
   fails the subentry comes back on the next poll.
 - **Rename**: the subentry's *Reconfigure* or `whistle.rename_pattern` (`PATCH /api/labels/default/<label>`; 409
   if the name exists). The event type changes with the slug; automations naming the old type need editing.
-- **Add** is not here yet: the subentry's add flow only points at the (future) Whistle panel.
+- **Add by whistling** (the subentry's *Add pattern*): pick a name and an online node (the nodes whose
+  `whistle/<node>/status` is `online`). The flow `POST`s `/api/learn` (3 takes, 90 s; 409 = name taken or node busy,
+  shown on the form), publishes `{"cmd":"learn_start","session":id,"takes":3,"timeout_s":90}` to the node and shows a
+  progress step while polling `GET /api/learn/<id>` every second (progress = usable takes / 3). When the session is
+  `done` a menu shows the checks (agreement of the takes, patterns too close, false alarms per hour) with *Add pattern*
+  (checks passed), *Add anyway* (checks failed, sends `force`) or *Discard*. Accepting creates the subentry directly
+  (the coordinator already knows the slug, so the next etag poll does not add it again). Discard, expiry, a lost
+  session (the add-on restarted), a closed dialog or a server error `DELETE` the session and publish `{"cmd":"learn_stop"}`.
 - `event.whistle` `event_types` = library slugs plus every type already heard.
 - Subentry changes never reload the entry; changing options or the server URL/token does.
 
 Services (`custom_components/whistle/services.yaml`): `whistle.rename_pattern` (`pattern` = slug, `label`),
 `whistle.delete_pattern` (`pattern`), `whistle.identify` (`node`: publishes `{"cmd":"identify"}` to
-`whistle/<node>/cmd`, the Identify button's payload).
+`whistle/<node>/cmd`, the Identify button's payload), `whistle.learn` (`label`, `node`: starts a learn session and
+publishes `learn_start` like the flow does; returns `{"session": id}` as the service response. It does not review or
+accept: use the flow, or `/api/learn/<id>/accept`).
 
 Options (Configure on the integration): `collect_s` 1.5, `match_s` 0.4, `confident_db` 3, `max_age_s` 6.
 

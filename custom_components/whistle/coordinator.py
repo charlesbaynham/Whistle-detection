@@ -86,6 +86,11 @@ class ServerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for slug in have.keys() - self.patterns.keys():
             manager.async_remove_subentry(entry, have[slug].subentry_id)
 
+    def add_learned(self, label: str, slug: str, n_recordings: int) -> None:
+        """A pattern the server just accepted: known now, so mirroring never mistakes it for a stranger."""
+        self.patterns[slug] = {"label": label, "slug": slug, "n_recordings": n_recordings}
+        self._patterns_etag = None  # the next poll fetches the real entry
+
     async def async_delete_unmirrored(self) -> None:
         """Delete from the server the patterns whose subentry the user removed."""
         if self._mirroring:
