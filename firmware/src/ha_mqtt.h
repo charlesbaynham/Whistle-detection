@@ -7,7 +7,7 @@
 
 namespace ha {
 
-constexpr bool ENABLED = sizeof(WIFI_SSID) > 1 && sizeof(MQTT_HOST) > 1;
+extern bool enabled;  // Wi-Fi and a broker host are configured; set by setup()
 
 struct Detection {
   const char* event_type;  // server label, "rejected", or "trigger" when there is no server
