@@ -34,3 +34,6 @@ def node_of(topic: str) -> str:
 def device_identifier(node: str) -> tuple[str, str]:
     """The identifier the node's own MQTT discovery gives its HA device."""
     return ("mqtt", f"whistle_{node}")
+
+EVENT_HEARD = "whistle_heard"
+TRIGGER_HEARD = "heard"
