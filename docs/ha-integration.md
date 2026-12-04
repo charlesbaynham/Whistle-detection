@@ -2,7 +2,7 @@
 
 Option C, v0 (build step 4 of [ha-integration-plan.md](ha-integration-plan.md)). The nodes keep doing their own
 MQTT discovery (option A, [mqtt.md](mqtt.md)); the integration listens to all of them and turns one whistle,
-heard by several rooms, into one house-wide event.
+heard by several rooms, into one house-wide event, and mirrors the server's pattern library.
 
 ## Install
 
@@ -39,6 +39,27 @@ With a URL configured, the integration polls `/api/status` every 30 s and adds a
 polls in a row a `server_unreachable` repair is raised; it clears on the next success. The server never gates setup
 or MQTT dedup: with it down, whistles are still grouped and fired. Without a URL there are no server entities.
 
+## Pattern library
+
+The server's `default` dataset patterns (`GET /api/patterns`: the template info plus `slug`, the event type the
+firmware derives from the label, and `n_recordings`) are mirrored as **pattern subentries** of the config entry:
+`unique_id` = slug, title = label. The coordinator refetches whenever `patterns_etag` changes, adding, retitling
+and removing subentries to match; the server wins. Two labels with the same slug collapse to the first.
+
+- **Delete** a subentry (⋮ on the pattern) or call `whistle.delete_pattern`: the server
+  `DELETE /api/labels/default/<label>` moves the recordings to the `trash` dataset with `deleted_label`,
+  `deleted_from`, `deleted_at` in their metadata, so it can be undone by hand. Nothing is erased. If the server call
+  fails the subentry comes back on the next poll.
+- **Rename**: the subentry's *Reconfigure* or `whistle.rename_pattern` (`PATCH /api/labels/default/<label>`; 409
+  if the name exists). The event type changes with the slug; automations naming the old type need editing.
+- **Add** is not here yet: the subentry's add flow only points at the (future) Whistle panel.
+- `event.whistle` `event_types` = library slugs plus every type already heard.
+- Subentry changes never reload the entry; changing options or the server URL/token does.
+
+Services (`custom_components/whistle/services.yaml`): `whistle.rename_pattern` (`pattern` = slug, `label`),
+`whistle.delete_pattern` (`pattern`), `whistle.identify` (`node`: publishes `{"cmd":"identify"}` to
+`whistle/<node>/cmd`, the Identify button's payload).
+
 Options (Configure on the integration): `collect_s` 1.5, `match_s` 0.4, `confident_db` 3, `max_age_s` 6.
 
 ## Automations
@@ -61,7 +82,7 @@ the whistle came from.
 
 ## Not yet
 
-Pattern library, confirmation, learning, per-node gain offsets.
+Learning new patterns, confirmation, per-node gain offsets.
 
 ## Tests
 

@@ -208,11 +208,71 @@ def _templates(dataset: str):
     return det.templates(d)
 
 
+def _template_info(label: str, t: dict) -> dict:
+    return dict(label=label, steps=t["steps"].round(2).tolist(), durations=t["durations"].round(3).tolist(),
+                onsets=t["onsets"].round(3).tolist(), f0_hz=round(t["f0_hz"], 1), n_examples=t["n_examples"])
+
+
 @app.get("/api/templates")
 def get_templates(dataset: str = "default"):
-    return [dict(label=k, steps=v["steps"].round(2).tolist(), durations=v["durations"].round(3).tolist(),
-                 onsets=v["onsets"].round(3).tolist(), f0_hz=round(v["f0_hz"], 1), n_examples=v["n_examples"])
-            for k, v in _templates(dataset).items()]
+    return [_template_info(k, v) for k, v in _templates(dataset).items()]
+
+
+MAX_SLUG_LEN = 32  # firmware MAX_TYPE_LEN
+
+
+def slug_of(label: str) -> str:
+    """The event type the firmware derives from a label (`sanitize` in ha_mqtt.cpp)."""
+    slug = re.sub(rb"[^a-z0-9]", b"_", label.encode().lower())[:MAX_SLUG_LEN]  # the firmware works on bytes
+    return slug.decode() or "unlabelled"
+
+
+def _label_metas(dataset: str, label: str) -> list[Path]:
+    d = data_dir() / _check_name(dataset, "dataset")
+    return [p for p in sorted(d.glob("*.json")) if json.loads(p.read_text()).get("label") == label]
+
+
+@app.get("/api/patterns")
+def get_patterns(dataset: str = "default"):
+    return [dict(_template_info(k, v), slug=slug_of(k), n_recordings=len(_label_metas(dataset, k)))
+            for k, v in sorted(_templates(dataset).items())]
+
+
+@app.patch("/api/labels/{dataset}/{label:path}")
+def relabel(dataset: str, label: str, body: dict):
+    new = str(body.get("label", "")).strip()
+    if not new:
+        raise HTTPException(400, "label must not be empty")
+    metas = _label_metas(dataset, label)
+    if not metas:
+        raise HTTPException(404, f"no recordings labelled {label!r} in {dataset}")
+    if _label_metas(dataset, new):
+        raise HTTPException(409, f"label {new!r} already exists in {dataset}")
+    for p in metas:
+        p.write_text(json.dumps({**json.loads(p.read_text()), "label": new}, indent=2))
+    return {"label": new, "slug": slug_of(new), "n_recordings": len(metas)}
+
+
+TRASH_DATASET = "trash"
+
+
+@app.delete("/api/labels/{dataset}/{label:path}")
+def delete_label(dataset: str, label: str):
+    """Never erases: the recordings move to the `trash` dataset, remembering where they came from."""
+    if dataset == TRASH_DATASET:
+        raise HTTPException(400, "already in trash")
+    metas = _label_metas(dataset, label)
+    if not metas:
+        raise HTTPException(404, f"no recordings labelled {label!r} in {dataset}")
+    trash = data_dir() / TRASH_DATASET
+    trash.mkdir(exist_ok=True)
+    deleted_at = datetime.now(timezone.utc).isoformat()
+    for p in metas:
+        meta = {**json.loads(p.read_text()), "deleted_label": label, "deleted_from": dataset, "deleted_at": deleted_at}
+        (trash / p.name).write_text(json.dumps(meta, indent=2))
+        p.with_suffix(".wav").replace(trash / p.with_suffix(".wav").name)
+        p.unlink()
+    return {"moved": len(metas)}
 
 
 @app.post("/api/detect")
