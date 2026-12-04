@@ -158,3 +158,47 @@ def test_ui_client_gate(tmp_path, monkeypatch):
 
     ingress = TestClient(appmod.app, client=("172.30.32.2", 50000))
     assert ingress.get("/api/datasets").status_code == 200
+
+
+@pytest.fixture
+def library(client):
+    for i, (label, f) in enumerate([("Up Down!", UP), ("Up Down!", UP), ("down", DOWN), ("down", DOWN), ("noise", [])]):
+        client.post("/api/recordings", files={"audio": ("a.wav", tune_wav([x * (1 + 0.03 * i) for x in f], seed=i))},
+                    data={"dataset": "pats", "label": label})
+    return client
+
+
+def test_patterns(library):
+    pats = {p["label"]: p for p in library.get("/api/patterns?dataset=pats").json()}
+    assert set(pats) == {"Up Down!", "down"}
+    assert pats["Up Down!"]["slug"] == "up_down_" and pats["down"]["n_recordings"] == 2
+    assert pats["down"]["n_examples"] == 2 and len(pats["down"]["steps"]) == 2
+    assert library.get("/api/patterns?dataset=nope").status_code == 404
+
+
+def test_slug_matches_firmware_rule():
+    from whistle_lab.app import slug_of
+
+    assert slug_of("High-Low") == "high_low" and slug_of("") == "unlabelled"
+    assert slug_of("x" * 40) == "x" * 32 and slug_of("é a") == "___a"
+
+
+def test_relabel(library):
+    r = library.patch("/api/labels/pats/Up Down!", json={"label": "up"})
+    assert r.status_code == 200 and r.json() == {"label": "up", "slug": "up", "n_recordings": 2}
+    assert {p["label"] for p in library.get("/api/patterns?dataset=pats").json()} == {"up", "down"}
+    assert library.patch("/api/labels/pats/up", json={"label": "down"}).status_code == 409
+    assert library.patch("/api/labels/pats/gone", json={"label": "x"}).status_code == 404
+    assert library.patch("/api/labels/pats/up", json={"label": " "}).status_code == 400
+
+
+def test_delete_label_moves_to_trash(library, tmp_path):
+    ids = {m["id"] for m in library.get("/api/recordings?dataset=pats").json() if m["label"] == "down"}
+    assert library.delete("/api/labels/pats/down").json() == {"moved": 2}
+    assert [p["label"] for p in library.get("/api/patterns?dataset=pats").json()] == ["Up Down!"]
+    trashed = library.get("/api/recordings?dataset=trash").json()
+    assert {m["id"] for m in trashed} == ids
+    assert all(m["deleted_label"] == "down" and m["deleted_from"] == "pats" and m["deleted_at"] for m in trashed)
+    assert all((tmp_path / "trash" / f"{i}.wav").exists() and not (tmp_path / "pats" / f"{i}.wav").exists() for i in ids)
+    assert library.delete("/api/labels/pats/down").status_code == 404
+    assert library.delete("/api/labels/trash/down").status_code == 400
