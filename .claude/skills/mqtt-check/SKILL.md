@@ -21,6 +21,11 @@ Watch with a throwaway paho subscriber (`uv run --with paho-mqtt python -c ...`,
 `mosquitto-clients` isn't installed. Check: retained `status`/`info`/discovery, one `detection` per node per
 whistle, `--remove` leaves no retained `f0000N` topics.
 
+Learn mode: `uv run tools/fake_node.py --port 18830 --nodes 1 --server http://localhost:8000` answers `learn_start`
+(publish `{"cmd":"learn_start","takes":3}` to `whistle/f00001/cmd`), uploads synthesised takes for a session the
+server has waiting for `f00001` (`POST /api/learn`), and publishes `whistle/f00001/learn`; `--bad-take 2` makes the
+second take silent.
+
 ## The HA integration (`custom_components/whistle`)
 
 Unit/HA tests: `tests/test_dedup.py` runs with the main suite; `tests_ha/` needs its own venv

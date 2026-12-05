@@ -42,3 +42,12 @@ def test_telemetry_has_every_sensor_key():
     t = fake_node.telemetry(0, 12.0)
     for key, *_ in fake_node.SENSORS:
         assert key in t
+
+
+def test_learn_state_and_upload_form():
+    assert fake_node.learn_state(None, 3) == {"v": 1, "active": False, "n": 0, "takes": 3}
+    assert fake_node.learn_state(2, 3)["active"]
+    body, ctype = fake_node.trigger_form("f00001", fake_node.whistle_wav())
+    assert body.startswith(b"--") and ctype.endswith("----fakenode")
+    meta = json.loads(body.split(b'name="meta"\r\n\r\n')[1].split(b"\r\n--")[0])
+    assert meta["node"] == "f00001"

@@ -137,11 +137,6 @@ async def test_reconfigure_name_taken(hass, entry, aioclient_mock):
     assert mirrored(entry) == {"door_bell": "Door bell", "lights": "Lights"}
 
 
-async def test_adding_a_pattern_points_to_the_panel(hass, entry):
-    r = await hass.config_entries.subentries.async_init((entry.entry_id, "pattern"), context={"source": "user"})
-    assert r["type"] == "abort" and r["reason"] == "learn_in_panel"
-
-
 async def test_service_rename(hass, entry, aioclient_mock):
     await hass.services.async_call(DOMAIN, "rename_pattern", {"pattern": "door_bell", "label": " Chime "}, blocking=True)
     assert writes(aioclient_mock, "PATCH") == [f"{LABEL_URL}/Door%20bell"]

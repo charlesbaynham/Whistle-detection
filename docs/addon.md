@@ -32,7 +32,7 @@ relabels every recording (409 if the new label exists); `DELETE` moves them to t
 
 `POST /api/learn {label, node, takes: 3, timeout_s: 90}` → `{id}` (409 if the node has a live session, or `label`'s
 slug already exists in `default`). While the session is `waiting`, every `/api/device/trigger` clip whose meta
-`node` (or, until the firmware sends it, `host`) equals the session's `node` is a take, not a detection: it is stored
+`node` (the firmware sends the MQTT node id; `host` is also accepted) equals the session's `node` is a take, not a detection: it is stored
 in the `learn-staging` dataset and the reply is `{"detected": false, "learn": {"session", "n", "ok"}}` (`n` = usable
 takes so far; a take is usable if it has a >=3-note event). After `takes` usable takes the state goes `checking`, then
 `done`, with `checks`:

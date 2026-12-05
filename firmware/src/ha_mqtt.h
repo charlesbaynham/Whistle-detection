@@ -5,6 +5,8 @@
 
 #include <atomic>
 
+#include "cmd.h"
+
 namespace ha {
 
 extern bool enabled;  // Wi-Fi and a broker host are configured; set by setup()
@@ -25,6 +27,7 @@ bool connected();
 void publish_detection(const Detection& d);
 bool awaiting_feedback();        // a published detection has had no `feedback` yet
 void publish_telemetry(const String& json);
+const char* node_id();           // the <node> in whistle/<node>/..., valid after setup()
 
 // HA's verdict on our last detection (docs/mqtt.md, `feedback`). TIMEOUT: none within FEEDBACK_MS.
 enum Feedback : int { NONE, OK, NO_ACTION, DUP, TIMEOUT };
@@ -38,5 +41,10 @@ extern std::atomic<int> feedback;
 // by loop(), which owns the mode. debug_active is loop()'s answer; poll() publishes changes to the switch's state.
 extern std::atomic<int> debug_request;
 extern std::atomic<bool> debug_active;
+
+// Learn mode (docs/mqtt.md `learn_start`). learn_request: +1 start with learn_takes / learn_timeout_s, -1 stop; set by
+// the network task, consumed by loop(), which owns the mode. learn_n is loop()'s answer: -1 when not learning, else
+// the usable takes so far; poll() publishes changes to the `learn` topic.
+extern std::atomic<int> learn_request, learn_takes, learn_timeout_s, learn_n;
 
 }  // namespace ha

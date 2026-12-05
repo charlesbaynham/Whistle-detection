@@ -17,7 +17,8 @@ All device publishes are QoS 0 (PubSubClient's only publish QoS); subscriptions 
 | `whistle/<node>/detection` | dev→HA | no | see below; the event entity's state topic |
 | `whistle/<node>/telemetry` | dev→HA | no | the 10 s heartbeat JSON (same body the debug server gets) |
 | `whistle/<node>/feedback` | HA→dev | no | `{"v":1,"id":"<detection id>","result":"ok"\|"no_action"\|"dup"}`, from the integration, for the node's last detection; drives its beep (firmware/README.md) |
-| `whistle/<node>/cmd` | HA→dev | no | `{"cmd":"identify"}`, `{"cmd":"reboot"}` (bare `identify`/`reboot` also accepted), `{"cmd":"debug_on"}` / `{"cmd":"debug_off"}` ([debug-stream.md](debug-stream.md)) |
+| `whistle/<node>/cmd` | HA→dev | no | `{"cmd":"identify"}`, `{"cmd":"reboot"}` (bare `identify`/`reboot` also accepted), `{"cmd":"debug_on"}` / `{"cmd":"debug_off"}` ([debug-stream.md](debug-stream.md)), `{"cmd":"learn_start","session":"<id>","takes":3,"timeout_s":90}` / `{"cmd":"learn_stop"}` ([Learn mode](#learn-mode); started by the integration's add-pattern flow, [ha-integration.md](ha-integration.md)) |
+| `whistle/<node>/learn` | dev→HA | no | `{"v":1,"active":true,"n":1,"takes":3}`: published on each change while in learn mode, and `active:false` when it ends |
 | `whistle/<node>/debug` | dev→HA | yes | `ON` / `OFF`: debug mode, the state of the debug switch; republished on every connect |
 | `homeassistant/status` | HA→dev | | `online` → node republishes discovery |
 
@@ -55,6 +56,21 @@ apply when an entity is first created: rename or delete an existing one in HA to
 
 HA drops events whose type isn't declared, so on a new label the node adds it to its list (kept in NVS, at
 most 16), republishes the event config, waits 0.5 s, then publishes the event.
+
+## Learn mode
+
+For adding a pattern ([addon.md](addon.md) "Learn sessions"). The integration creates the server session
+(`POST /api/learn`, `node` = this node id), then sends `learn_start`. `session`, `takes` (1-10, default 3) and
+`timeout_s` (10-600, default 90) are optional. Needs a `debug_server`; ignored in debug mode.
+
+While learning the node's clips are takes, not detections: the trigger upload's meta carries `"node":"<node id>"`
+(the `<node>` of these topics; the server also accepts `host`), the server answers
+`{"detected":false,"learn":{"session":"<id>","n":<usable takes so far>,"ok":<bool>}}`, and the node publishes no
+`detection`, sends no `feedback` beeps and ignores HA's `feedback`. Cooldown: there is none on the device, only the
+0.5 s of silence that ends an event, so the next take can follow immediately. Cues: LED pulses blue and two rising
+beeps on entry; per take the LED is green (`ok`) with `n` short beeps or red (bad take) with one low beep, and the
+user whistles again. The mode ends after `takes` usable takes (rising triple), on `learn_stop` (silent) or after
+`timeout_s` (two falling beeps); the `learn` topic reports each step.
 
 ## Using it in HA
 

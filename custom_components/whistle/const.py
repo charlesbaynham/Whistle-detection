@@ -8,6 +8,10 @@ FAILURES_BEFORE_ISSUE = 3
 ISSUE_SERVER_UNREACHABLE = "server_unreachable"
 SUBENTRY_PATTERN = "pattern"
 CONF_LABEL = "label"
+CONF_NODE = "node"
+LEARN_TAKES = 3
+LEARN_TIMEOUT_S = 90
+LEARN_POLL_S = 1
 
 TOPIC_STATUS = "whistle/+/status"
 TOPIC_DETECTION = "whistle/+/detection"
