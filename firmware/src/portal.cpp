@@ -113,10 +113,13 @@ void send_form(Reason reason, uint8_t failed) {
   p += "</fieldset><fieldset><legend>whistle-lab server - leave empty for none</legend>";
   p += row({F_SERVER, "srv", "Server", c.server, "text", "host:port, or http://host:port", "Could not reach the server.", nullptr, nullptr}, failed);
   p += row({0, "tok", "Device token", c.device_token, "password", nullptr, "", nullptr, "clr_tok"}, failed);
+  p += "</fieldset><fieldset><legend>Device</legend>";
+  p += row({0, "host", "Hostname", c.hostname, "text", "mDNS name: <hostname>.local", "", nullptr, nullptr}, failed);
+  p += row({0, "otapw", "OTA password", c.ota_password, "password", "also the setup Wi-Fi password when 8+ characters", "", nullptr, "clr_otapw"}, failed);
   p += "</fieldset><button type=submit>Save and reboot</button></form>";
   p += "<form method=post action=/reset onsubmit=\"return confirm('Forget saved settings and use the built-in "
        "defaults?')\"><button>Use built-in defaults</button></form>";
-  p += String("<p><small>Firmware " GIT_REV " &middot; " HOSTNAME " &middot; ") + WiFi.softAPmacAddress() + "</small></p>";
+  p += String("<p><small>Firmware " GIT_REV " &middot; ") + c.hostname + " &middot; " + WiFi.softAPmacAddress() + "</small></p>";
   web.send(200, "text/html", p);
 }
 
@@ -135,6 +138,16 @@ void take(const char* name, char* dst, size_t size, bool trim = true) {
 void take_secret(const char* name, const char* clear, char* dst, size_t size) {
   if (web.hasArg(clear)) *dst = 0;
   else if (web.arg(name).length()) take(name, dst, size, false);
+}
+
+// A DNS label: lower-case letters, digits and '-'. Empty or all-invalid input keeps the saved name.
+void take_hostname(char* dst, size_t size) {
+  String h = web.arg("host");
+  h.trim();
+  h.toLowerCase();
+  String out;
+  for (char ch : h) out += (isalnum(ch) || ch == '-') ? ch : '-';
+  if (out.length()) strlcpy(dst, out.c_str(), size);
 }
 
 [[noreturn]] void reboot_after(uint32_t ms) {
@@ -158,6 +171,8 @@ void handle_save() {
   take_secret("mpass", "clr_mpass", s.mqtt_password, sizeof s.mqtt_password);
   take("srv", s.server, sizeof s.server);
   take_secret("tok", "clr_tok", s.device_token, sizeof s.device_token);
+  take_hostname(s.hostname, sizeof s.hostname);
+  take_secret("otapw", "clr_otapw", s.ota_password, sizeof s.ota_password);
   if (!*s.wifi_ssid) {
     send_message("Not saved", "The network name cannot be empty. <a href=/>Back</a>");
     return;
@@ -195,12 +210,12 @@ void run(Reason reason, uint8_t failed, void (*cue)()) {
 
   uint8_t mac[6];
   esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
-  char ap[40];
-  snprintf(ap, sizeof ap, HOSTNAME "-setup-%02x%02x", mac[4], mac[5]);
+  char ap[64];
+  snprintf(ap, sizeof ap, "%s-setup-%02x%02x", cfg.hostname, mac[4], mac[5]);
   // WPA2 needs >= 8 characters; the OTA password doubles as the AP password (open AP if it is too short).
-  const bool wpa = strlen(OTA_PASSWORD) >= 8;
+  const bool wpa = strlen(cfg.ota_password) >= 8;
   WiFi.mode(WIFI_AP);
-  WiFi.softAP(ap, wpa ? OTA_PASSWORD : nullptr);
+  WiFi.softAP(ap, wpa ? cfg.ota_password : nullptr);
   delay(200);
   const IPAddress ip = WiFi.softAPIP();
   Serial.printf("portal: AP '%s' (%s), http://%s/\n", ap, wpa ? "password = OTA password" : "open", ip.toString().c_str());
@@ -220,8 +235,8 @@ void run(Reason reason, uint8_t failed, void (*cue)()) {
   web.begin();
 
   // Recovery without USB: ArduinoOTA over the AP (upload to 192.168.4.1 with the OTA password).
-  ArduinoOTA.setHostname(HOSTNAME);
-  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.setHostname(cfg.hostname);
+  ArduinoOTA.setPassword(cfg.ota_password);
   ArduinoOTA.onStart([] { neopixelWrite(27, 16, 0, 16); });
   ArduinoOTA.onError([](ota_error_t) { ESP.restart(); });
   ArduinoOTA.begin();

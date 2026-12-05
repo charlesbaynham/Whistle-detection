@@ -22,10 +22,13 @@ magenta during OTA.
 
 ## Setup portal (Wi-Fi, MQTT and server settings without reflashing)
 
-Settings live in NVS (`cfg` namespace) and override the build-time `secrets.ini` values field by field; a field
-the portal never changed still follows `secrets.ini`, so a fresh USB or OTA flash keeps stored settings and an
-unconfigured board behaves exactly as before. Hostname and OTA password stay build-time. Fields: Wi-Fi SSID and
-password, MQTT host/port/user/password, server (`debug_server`, e.g. `10.0.1.2:8000`) and device token.
+Settings live in NVS (`cfg` namespace) and are the source of truth. On first boot of a build that has not done so
+yet (NVS key `pinned` absent) the board writes every field into NVS from the effective values (build-time
+`secrets.ini` defaults overlaid by any saved override) and logs `settings pinned to NVS`. After that
+the board no longer depends on what the image was built with, so it can be flashed with the secret-free
+`atom-echo-public` image (below) and keep its Wi-Fi, MQTT, token and OTA password. Fields: Wi-Fi SSID and
+password, MQTT host/port/user/password, server (`debug_server`, e.g. `10.0.1.2:8000`), device token, hostname
+(default `whistle-<last 3 MAC bytes>` when none is compiled in) and OTA password.
 
 Setup mode is an access point `whistle-echo-setup-xxxx` (WPA2, password = the OTA password; open if that is
 shorter than 8 characters) with a captive web form at `http://192.168.4.1/`. LED breathes amber (red when marked
@@ -33,7 +36,7 @@ fields failed) and two short beeps + a rising one play on entry. ArduinoOTA also
 replaced over the AP without USB. It opens when:
 
 - the button is held for 2 s while powering up (white LED while holding): the way in when Wi-Fi works;
-- nothing is configured (no SSID in `secrets.ini` and none saved);
+- nothing is configured (no SSID in NVS);
 - the saved Wi-Fi never came up on 3 boots in a row (the 30 s watchdog reboots; the counter is in NVS `boot`).
   It retries the saved network every 5 min of portal idle, so a router that boots slower than the board recovers;
 - just-saved settings failed verification (below).
@@ -42,7 +45,7 @@ Save writes NVS and reboots in verify mode: join Wi-Fi (20 s), connect to the br
 Any failure is recorded (which fields) before rebooting into setup mode, which shows the entered values with the
 failed ones in red: SSID not found, password rejected, broker unreachable (host/port), broker login refused
 (user/password), server unreachable. Passwords are never echoed; blank keeps them. "Use built-in defaults"
-forgets all overrides. A portal left idle for 10 min (not when nothing is configured) reboots into normal
+forgets NVS and re-pins the build's defaults (empty on `atom-echo-public`, so it reopens setup). A portal left idle for 10 min (not when nothing is configured) reboots into normal
 operation. Runtime outages never open the portal on their own except via the 3-boots rule above.
 
 ## Trigger
@@ -114,13 +117,36 @@ pio run -e atom-echo-ota -t upload   # afterwards: Wi-Fi, to <hostname>.local
 pio device monitor
 ```
 
-Without `secrets.ini` the firmware still builds (CI does this) but Wi-Fi and OTA are compiled out.
+`atom-echo-public` builds with no secrets at all (empty defaults, OTA password `changeme`), whether or not
+`secrets.ini` exists; it is the image CI builds for release. It only works on a board whose NVS is already pinned
+(flash any `atom-echo` build once first); a blank board boots into the setup portal. Upload it by OTA with `pio run -e atom-echo-public-ota -t upload` (target and password from `secrets.ini`; add
+`--upload-port <ip>` for another board).
+Without `secrets.ini`, `atom-echo` builds the same empty defaults.
 The partition table (`min_spiffs`, two 1.9 MB app slots) can only change over USB.
+
+### CI releases
+
+Every push to `main` touching `firmware/` builds `atom-echo-public` with `GIT_REV` = the short commit hash, fails if
+`firmware.bin` exceeds 90% of the app partition, and publishes GitHub Release `fw-<rev>` with `whistle-<rev>.bin`
+and `manifest.json` (`{rev, sha256, size, built_at}`). The binaries are public and contain no secrets. The add-on
+caches the newest one and serves it to nodes ([docs/addon.md](../docs/addon.md#firmware-images)).
 
 Full procedure and troubleshooting: `.claude/skills/flash-board/SKILL.md`.
 
-## OTA choice
+## OTA
 
-ArduinoOTA (espota, push from a machine on the LAN) for now: no infrastructure, PlatformIO does it
-natively. Once there are several room nodes, switch to HTTP pull (`HTTPUpdate` against a firmware
-image + version file on the local HTTPS server) so CI or one command updates them all.
+Two paths, which refuse each other while one runs (`ota.h`):
+
+- ArduinoOTA (espota, push from a machine on the LAN): `pio run -e atom-echo-ota -t upload`, or `scripts/flash.sh`.
+- HTTP pull, for many nodes (HA's per-node update entity, [docs/ha-integration.md](../docs/ha-integration.md#firmware-updates)):
+  the MQTT cmd `ota` (docs/mqtt.md#ota) with URL, SHA-256 and size. The URL is a path resolved against the node's
+  server setting, or absolute but only for that same host (the device token goes nowhere else). The node
+  (`ota.cpp`) stops the mic, streams the image into the inactive slot hashing as it goes (1 KB buffer, header
+  `X-Whistle-Token`), checks size and hash before `Update.end()`, reports progress on `whistle/<node>/ota`
+  and reboots. A failed pull leaves the running image alone and resumes detection. LED magenta, as for ArduinoOTA.
+
+Rollback: the arduino-esp32 build has the bootloader's app rollback enabled. `verifyRollbackLater()` stops the core
+from validating a new image at boot; `loop()` does it (`ota::mark_healthy`) once Wi-Fi, MQTT (if configured) and the
+mic are up. An image that resets before that (crash, Wi-Fi never joins, setup portal) is dropped by the bootloader in
+favour of the previous slot, and the node reports `rolled_back` on its `ota` topic. This applies to ArduinoOTA and
+HTTP images alike (a USB flash is not on trial).

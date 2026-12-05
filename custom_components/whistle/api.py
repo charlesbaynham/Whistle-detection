@@ -54,6 +54,9 @@ class WhistleApi:
     async def status(self) -> dict[str, Any]:
         return await self._request("GET", "/api/status")
 
+    async def firmware_latest(self) -> dict[str, Any]:
+        return await self._request("GET", "/api/firmware/latest")
+
     async def patterns(self) -> list[dict[str, Any]]:
         return await self._request("GET", f"/api/patterns?dataset={quote(self.dataset, safe='')}")
 

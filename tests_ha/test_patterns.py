@@ -10,7 +10,7 @@ from homeassistant.exceptions import ServiceValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from test_integration import detect, online
-from test_server import DOMAIN, PATTERNS, STATUS, URL, poll
+from test_server import DOMAIN, FIRMWARE, PATTERNS, STATUS, URL, poll
 
 DOORBELL = {"label": "Door bell", "slug": "door_bell"}
 LIGHTS = {"label": "Lights", "slug": "lights"}
@@ -21,6 +21,7 @@ def serve(aioclient_mock, *patterns, etag="e1", rename=None, delete_lights=None)
     aioclient_mock.clear_requests()
     aioclient_mock.get(STATUS, json={"version": "v", "patterns_etag": etag, "n_patterns": len(patterns)})
     aioclient_mock.get(PATTERNS, json=list(patterns))
+    aioclient_mock.get(FIRMWARE, status=404)
     aioclient_mock.delete(f"{LABEL_URL}/Door%20bell", json={"moved": 2})
     aioclient_mock.delete(f"{LABEL_URL}/Lights", **(delete_lights or {"json": {"moved": 2}}))
     aioclient_mock.patch(f"{LABEL_URL}/Door%20bell", **(rename or {"json": {"label": "Chime", "slug": "chime"}}))

@@ -22,6 +22,7 @@ DOMAIN = "whistle"
 URL = "http://addon-host:8000"
 STATUS = f"{URL}/api/status"
 PATTERNS = f"{URL}/api/patterns?dataset=default"
+FIRMWARE = f"{URL}/api/firmware/latest"
 GOOD = {"version": "abc1234", "patterns_etag": "e", "n_patterns": 2}
 CONNECTED = "binary_sensor.whistle_server_connected"
 VERSION = "sensor.whistle_server_version"
@@ -35,6 +36,7 @@ def discovery(host="addon-host", token="tok"):
 async def configured(hass, aioclient_mock, mqtt_mock, status=None, **data):
     aioclient_mock.get(STATUS, **(status or {"json": GOOD}))
     aioclient_mock.get(PATTERNS, json=[])
+    aioclient_mock.get(FIRMWARE, status=404)
     entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, data=data)
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -50,6 +52,7 @@ async def poll(hass, seconds=31):
 async def test_hassio_discovery_creates_entry(hass: HomeAssistant, aioclient_mock, mqtt_mock):
     aioclient_mock.get(STATUS, json=GOOD)
     aioclient_mock.get(PATTERNS, json=[])
+    aioclient_mock.get(FIRMWARE, status=404)
     r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_HASSIO}, data=discovery())
     assert r["type"] == "form" and r["step_id"] == "hassio_confirm"
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
@@ -95,6 +98,7 @@ async def test_reconfigure(hass, aioclient_mock, mqtt_mock):
     aioclient_mock.clear_requests()
     aioclient_mock.get(STATUS, json=GOOD)
     aioclient_mock.get(PATTERNS, json=[])
+    aioclient_mock.get(FIRMWARE, status=404)
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {"url": URL, "api_token": "t"})
     assert r["type"] == "abort" and r["reason"] == "reconfigure_successful"
     await hass.async_block_till_done()
@@ -132,6 +136,7 @@ async def test_repair_after_three_failures_cleared_on_recovery(hass, aioclient_m
     aioclient_mock.clear_requests()
     aioclient_mock.get(STATUS, json=GOOD)
     aioclient_mock.get(PATTERNS, json=[])
+    aioclient_mock.get(FIRMWARE, status=404)
     await poll(hass, 31 * 4)
     assert hass.states.get(CONNECTED).state == "on"
     assert issues.async_get_issue(DOMAIN, "server_unreachable") is None

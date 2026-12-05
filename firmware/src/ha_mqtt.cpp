@@ -31,7 +31,7 @@ PubSubClient mqtt(tcp);
 char node[7];            // last 3 MAC bytes, hex
 char base[24];           // whistle/<node>
 char uid[16];            // whistle_<node>
-char t_status[40], t_cmd[40], t_detection[48], t_telemetry[48], t_info[40], t_feedback[48], t_debug[40], t_learn[40];
+char t_status[40], t_cmd[40], t_detection[48], t_telemetry[48], t_info[40], t_feedback[48], t_debug[40], t_learn[40], t_ota[40];
 int debug_published = -1;  // -1: the switch's state topic needs (re)publishing
 int learn_published = -1;
 
@@ -43,6 +43,9 @@ Preferences prefs;
 uint32_t det_seq = 0, boot_nonce = 0;
 char pending_id[16] = "";  // detection awaiting HA's feedback
 uint32_t pending_since = 0;
+wd_ota::Cmd ota_cmd;
+bool ota_pending = false;
+String ota_json;  // last `ota` state, republished on every connect
 
 void load_types() {
   prefs.begin("ha", false);
@@ -90,7 +93,7 @@ String json_safe(const char* in) {
 }
 
 String device_json() {
-  return String("{\"identifiers\":[\"") + uid + "\"],\"name\":\"" HOSTNAME
+  return String("{\"identifiers\":[\"") + uid + "\"],\"name\":\"" + settings::cfg.hostname +
          "\",\"manufacturer\":\"M5Stack\",\"model\":\"ATOM Echo\",\"sw_version\":\"" GIT_REV "\"}";
 }
 
@@ -143,12 +146,21 @@ void publish_discovery() {
   publish_sensor_config("level_dbfs", "Mic level", "dBFS", "");
   publish_sensor_config("band_median_db", "Noise floor", "dB", "");
   pub(t_info,
-      String("{\"v\":1,\"node\":\"") + node + "\",\"host\":\"" HOSTNAME "\",\"fw\":\"" GIT_REV "\",\"ip\":\"" +
+      String("{\"v\":1,\"node\":\"") + node + "\",\"host\":\"" + settings::cfg.hostname + "\",\"fw\":\"" GIT_REV "\",\"ip\":\"" +
           WiFi.localIP().toString() + "\"}",
       true);
 }
 
-void on_cmd(const cmd::Cmd& c) {
+void on_ota_cmd(const char* json) {
+  if (ota_pending) return publish_ota("error", 0, ota_cmd.rev, "busy");
+  wd_ota::Cmd c{};
+  if (const char* err = wd_ota::parse(json, settings::cfg.server, c)) return publish_ota("error", 0, "", err);
+  ota_cmd = c;
+  ota_pending = true;
+  if (debug_active) debug_request = -1;  // the stream would hold the network task
+}
+
+void on_cmd(const cmd::Cmd& c, const char* json) {
   switch (c.kind) {
     case cmd::IDENTIFY: identify_requested = true; break;
     case cmd::DEBUG_ON: debug_request = 1; break;
@@ -159,6 +171,7 @@ void on_cmd(const cmd::Cmd& c) {
       learn_request = 1;
       break;
     case cmd::LEARN_STOP: learn_request = -1; break;
+    case cmd::OTA: on_ota_cmd(json); break;
     case cmd::REBOOT:
       mqtt.publish(t_status, "offline", true);
       mqtt.disconnect();
@@ -184,7 +197,7 @@ void on_message(char* topic, uint8_t* payload, unsigned len) {
     feedback = msg.indexOf("\"ok\"") >= 0 ? OK : msg.indexOf("\"dup\"") >= 0 ? DUP : NO_ACTION;
     return;
   }
-  if (!strcmp(topic, t_cmd)) on_cmd(cmd::parse(msg.c_str()));
+  if (!strcmp(topic, t_cmd)) on_cmd(cmd::parse(msg.c_str()), msg.c_str());
 }
 
 void try_connect() {
@@ -207,6 +220,7 @@ void try_connect() {
   debug_published = -1;
   learn_published = -1;
   publish_discovery();
+  pub(t_ota, ota_json, true);
 }
 }  // namespace
 
@@ -228,6 +242,8 @@ void setup() {
   snprintf(t_feedback, sizeof t_feedback, "%s/feedback", base);
   snprintf(t_debug, sizeof t_debug, "%s/debug", base);
   snprintf(t_learn, sizeof t_learn, "%s/learn", base);
+  snprintf(t_ota, sizeof t_ota, "%s/ota", base);
+  publish_ota("idle", 0, GIT_REV);
   boot_nonce = esp_random() & 0xffff;
   load_types();
   mqtt.setServer(settings::cfg.mqtt_host, settings::cfg.mqtt_port);
@@ -304,6 +320,24 @@ void publish_detection(const Detection& d) {
     strlcpy(pending_id, id, sizeof pending_id);
     pending_since = millis();
   }
+}
+
+const wd_ota::Cmd* ota_request() { return ota_pending ? &ota_cmd : nullptr; }
+
+void ota_taken() { ota_pending = false; }
+
+void publish_ota(const char* state, int pct, const char* rev, const char* error) {
+  ota_json = String("{\"v\":1,\"state\":\"") + state + "\",\"pct\":" + pct + ",\"rev\":\"" + json_safe(rev) + "\"";
+  if (error) ota_json += String(",\"error\":\"") + json_safe(error) + "\"";
+  ota_json += "}";
+  if (connected()) pub(t_ota, ota_json, true);
+}
+
+void flush() {
+  if (!connected()) return;
+  mqtt.publish(t_status, "offline", true);
+  mqtt.disconnect();
+  delay(200);
 }
 
 void publish_telemetry(const String& json) {

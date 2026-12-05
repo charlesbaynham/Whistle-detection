@@ -6,15 +6,15 @@ rejection is the priority. Three parts:
 | Part | Where | What |
 |---|---|---|
 | Server (whistle-lab) | `src/whistle_lab/`, `tests/` | FastAPI recorder + full detector (whitened spectrogram, Viterbi track search, template bank, χ²/path vetoes). Re-checks node triggers, stores labelled datasets, serves the UI. Runs as an HA add-on. |
-| Node firmware | `firmware/` | M5Stack ATOM Echo (ESP32-PICO-D4). Cheap ≥3-note trigger on-device, uploads the clip, MQTT discovery, beeps/LED feedback, Wi-Fi setup portal. See [firmware/README.md](firmware/README.md). |
-| HA integration | `custom_components/whistle/` (HACS) | Dedups a whistle heard by several rooms into `event.whistle`, sends feedback to nodes, shows server status (connectivity, version, repair), mirrors the server's patterns as config subentries (add by whistling with review, rename/delete, services), device triggers per pattern and area. See [docs/ha-integration.md](docs/ha-integration.md). |
+| Node firmware | `firmware/` | M5Stack ATOM Echo (ESP32-PICO-D4). Cheap ≥3-note trigger on-device, uploads the clip, MQTT discovery, beeps/LED feedback, Wi-Fi setup portal, HTTP-pull OTA with rollback. See [firmware/README.md](firmware/README.md). |
+| HA integration | `custom_components/whistle/` (HACS) | Dedups a whistle heard by several rooms into `event.whistle`, sends feedback to nodes, shows server status (connectivity, version, repair), mirrors the server's patterns as config subentries (add by whistling with review, rename/delete, services), device triggers per pattern and area, and a firmware `update` entity per node (HTTP-pull OTA from the add-on's cached release). See [docs/ha-integration.md](docs/ha-integration.md). |
 
 Flow: node hears a candidate → uploads clip to the server (`/api/device/*`) → server verdict → node publishes
 MQTT detection → integration picks the room → `event.whistle` → automations.
 
 ## Docs
 
-- [docs/addon.md](docs/addon.md): HA add-on install, ports, releasing
+- [docs/addon.md](docs/addon.md): HA add-on install, ports, firmware images, releasing
 - [docs/mqtt.md](docs/mqtt.md): MQTT wire format; [docs/ha-integration.md](docs/ha-integration.md): integration
 - [docs/ha-integration-plan.md](docs/ha-integration-plan.md), [docs/full-integration-plan.md](docs/full-integration-plan.md): plans and decisions
 - [docs/debug-stream.md](docs/debug-stream.md): streaming mic audio to the server; [docs/setup-portal-test-plan.md](docs/setup-portal-test-plan.md)
@@ -28,7 +28,7 @@ MQTT detection → integration picks the room → `event.whistle` → automation
 - **Firmware**: USB once, then OTA. Merging a change under `firmware/` to `main` flashes the board automatically
   (webhook on the flasher container runs `scripts/ci-flash.sh`). From a cloud session: `scripts/flash.sh`.
   Wi-Fi/MQTT/server settings can be changed without reflashing via the node's setup portal.
-- CI (`.github/workflows`): `image.yml` (tests, build images, publish add-on image), `firmware.yml`, `ha.yml` (`tests_ha/`).
+- CI (`.github/workflows`): `image.yml` (tests, build images, publish add-on image), `firmware.yml` (build check; on `main` also publishes the `fw-<rev>` firmware release the add-on serves), `ha.yml` (`tests_ha/`).
 
 ## Adding dependencies to the add-on
 

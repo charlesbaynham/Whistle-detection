@@ -8,7 +8,7 @@
 
 namespace cmd {
 
-enum Kind { UNKNOWN, IDENTIFY, REBOOT, DEBUG_ON, DEBUG_OFF, LEARN_START, LEARN_STOP };
+enum Kind { UNKNOWN, IDENTIFY, REBOOT, DEBUG_ON, DEBUG_OFF, LEARN_START, LEARN_STOP, OTA };
 
 struct Cmd {
   Kind kind = UNKNOWN;
@@ -52,7 +52,8 @@ inline int integer(const char* s, const char* key, int fallback) {
 inline Cmd parse(const char* msg) {
   static const struct { const char* name; Kind kind; } NAMES[] = {
       {"identify", IDENTIFY},   {"reboot", REBOOT},           {"debug_on", DEBUG_ON},
-      {"debug_off", DEBUG_OFF}, {"learn_start", LEARN_START}, {"learn_stop", LEARN_STOP}};
+      {"debug_off", DEBUG_OFF}, {"learn_start", LEARN_START}, {"learn_stop", LEARN_STOP},
+      {"ota", OTA}};
   Cmd c;
   char name[16];
   if (!detail::str(msg, "cmd", name, sizeof name)) snprintf(name, sizeof name, "%s", msg);

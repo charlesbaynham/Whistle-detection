@@ -35,6 +35,7 @@ SCHEMA = 1
 DEBUG_TIMEOUT_S = 600  # firmware's DEBUG_TIMEOUT_MS
 BOOT_NONCE = f"{random.getrandbits(16):04x}"  # as the firmware: ids stay unique across restarts
 BASE_TYPES = ["rejected", "trigger"]
+OTA_STEP_S = 0.3  # simulated time per 5% of an OTA download
 MAX_PAYLOAD = 1536  # firmware's PubSubClient buffer, header included
 
 
@@ -44,7 +45,7 @@ def node_ids(n: int) -> list[str]:
 
 def topics(node: str) -> dict[str, str]:
     base = f"whistle/{node}"
-    return {k: f"{base}/{k}" for k in ("status", "info", "cmd", "detection", "telemetry", "feedback", "debug", "learn")}
+    return {k: f"{base}/{k}" for k in ("status", "info", "cmd", "detection", "telemetry", "feedback", "debug", "learn", "ota")}
 
 
 def device(node: str) -> dict:
@@ -189,6 +190,7 @@ class FakeNode:
         import paho.mqtt.client as mqtt
 
         self.idx, self.node, self.t = idx, node, topics(node)
+        self.fw = "fake"
         self.types = list(BASE_TYPES)
         self.seq = 0
         self._debug_timer = None
@@ -211,7 +213,7 @@ class FakeNode:
         for topic, cfg in discovery(self.node, self.types).items():
             self._pub(topic, cfg, retain=True)
         self._pub(self.t["info"], {"v": SCHEMA, "node": self.node, "host": f"whistle-fake-{self.idx}",
-                                   "fw": "fake", "ip": "127.0.0.1"}, retain=True)
+                                   "fw": self.fw, "ip": "127.0.0.1"}, retain=True)
 
     def _on_connect(self, c, userdata, flags, rc, props=None):
         self._pub(self.t["status"], "online", retain=True)
@@ -220,6 +222,7 @@ class FakeNode:
         c.subscribe("homeassistant/status", qos=1)
         self.publish_discovery()
         self._pub(self.t["debug"], "OFF", retain=True)
+        self._ota_state("idle", 0, self.fw)
         print(f"[{self.node}] connected")
 
     def _on_message(self, c, userdata, msg):
@@ -236,6 +239,8 @@ class FakeNode:
             print(f"[{self.node}] debug stream {'ON' if on else 'OFF'}")
         elif msg.topic == self.t["cmd"] and "learn_" in body:
             self._on_learn_cmd(body)
+        elif msg.topic == self.t["cmd"] and '"ota"' in body:
+            threading.Thread(target=self._simulate_ota, args=(body,), daemon=True).start()
         elif msg.topic == self.t["cmd"]:
             print(f"[{self.node}] cmd {body} -> {'BEEP BEEP BEEP' if 'identify' in body else 'ignored'}")
         elif msg.topic == self.t["feedback"]:
@@ -271,6 +276,33 @@ class FakeNode:
         print(f"[{self.node}] learn: {'complete' if n >= takes else 'stopped or timed out'}")
         self._pub(self.t["learn"], learn_state(None, takes))
 
+    def _ota_state(self, state: str, pct: int, rev: str, error: str | None = None):
+        body = {"v": SCHEMA, "state": state, "pct": pct, "rev": rev}
+        if error:
+            body["error"] = error
+        self._pub(self.t["ota"], body, retain=True)
+
+    def _simulate_ota(self, body: str):
+        """Walks the progress states of a pull OTA; a `sha256` of 64 zeros simulates a hash mismatch."""
+        try:
+            cmd = json.loads(body)
+            rev = cmd["rev"]
+        except (ValueError, KeyError):
+            return self._ota_state("error", 0, "", "bad_cmd")
+        for pct in range(0, 101, 5):
+            self._ota_state("downloading", pct, rev)
+            time.sleep(OTA_STEP_S)
+        self._ota_state("verifying", 100, rev)
+        time.sleep(OTA_STEP_S)
+        if cmd.get("sha256") == "0" * 64:
+            return self._ota_state("error", 0, rev, "sha256_mismatch")
+        self._ota_state("rebooting", 100, rev)
+        time.sleep(1)
+        self.fw = rev  # the "rebooted" node now runs it
+        self.publish_discovery()
+        self._ota_state("idle", 0, rev)
+        print(f"[{self.node}] simulated OTA to {rev}")
+
     def report(self, label: str, level: float, score: float | None, intervals: list[float]):
         etype = sanitize(label)
         if etype not in self.types:
@@ -284,7 +316,7 @@ class FakeNode:
         """Clear every retained topic, so HA deletes the device."""
         for topic in discovery(self.node, self.types):
             self.c.publish(topic, b"", qos=1, retain=True)
-        for k in ("status", "info", "debug"):
+        for k in ("status", "info", "debug", "ota"):
             self.c.publish(self.t[k], b"", qos=1, retain=True)
 
     def stop(self):

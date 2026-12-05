@@ -4,6 +4,8 @@ SCHEMA = 1
 CONF_URL = "url"
 CONF_API_TOKEN = "api_token"
 POLL_S = 30
+FIRMWARE_POLL_S = 600
+INSTALL_TIMEOUT_S = 180
 FAILURES_BEFORE_ISSUE = 3
 ISSUE_SERVER_UNREACHABLE = "server_unreachable"
 SUBENTRY_PATTERN = "pattern"
@@ -15,6 +17,7 @@ LEARN_POLL_S = 1
 
 TOPIC_STATUS = "whistle/+/status"
 TOPIC_DETECTION = "whistle/+/detection"
+FIRMWARE_PATH = "/api/device/firmware/{rev}.bin"  # relative: the node resolves it against its own server setting
 
 # Verdicts a node sends that are not whistles anyone should act on.
 IGNORED_TYPES = {"rejected"}

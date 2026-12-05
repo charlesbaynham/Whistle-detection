@@ -12,6 +12,7 @@ BOARD_IP=${BOARD_IP:-10.0.1.52}
 LOG_HOST=${LOG_HOST:-root@10.0.1.3}         # Proxmox host; the whistle-lab add-on on VM 103 holds the board's heartbeats
 LOG_CONTAINER=${LOG_CONTAINER:-app_95a37dc0_whistle_lab}
 FLASH_DIR=${FLASH_DIR:-/tmp/flash-secrets}
+PIO_ENV=${PIO_ENV:-atom-echo-ota}       # atom-echo-public-ota: the secret-free image (board must already be pinned)
 UPLOAD_TIMEOUT=${UPLOAD_TIMEOUT:-900}
 VERIFY_TIMEOUT=${VERIFY_TIMEOUT:-120}
 
@@ -109,7 +110,7 @@ log "build + upload (about 2-4 min)"
 fssh "rm -f $RDIR/ota.log; cat > $RDIR/run.sh" <<RUN
 cd $RDIR/firmware; export PATH=/root/.local/bin:\$PATH GIT_REV=$REV
 for try in 1 2; do
-  flock /run/lock/flasher-ota.lock pio run -e atom-echo-ota -t upload --upload-port $BOARD_IP >> $RDIR/ota.log 2>&1; rc=\$?
+  flock /run/lock/flasher-ota.lock pio run -e $PIO_ENV -t upload --upload-port $BOARD_IP >> $RDIR/ota.log 2>&1; rc=\$?
   [ \$rc = 0 ] && break; echo "--- attempt \$try failed (\$rc)" >> $RDIR/ota.log; sleep 5
 done
 rm -f secrets.ini; echo EXIT=\$rc >> $RDIR/ota.log

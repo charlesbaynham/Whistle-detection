@@ -147,6 +147,6 @@ Checked against HA 2026.2.3 (the version `tests_ha` pins). Findings that shape i
 | 7a | Firmware: pin settings into NVS, OTA password and hostname in NVS (hardware check) |
 | 7b | CI publishes secret-free firmware as GitHub Release assets; add-on caches and serves them |
 | 7c | Firmware HTTP-pull OTA (`cmd: ota`, sha256 while streaming, progress topic, rollback) (hardware check) |
-| 7d | Integration `update` entity per node |
+| 7d | Integration `update` entity per node (built; the `ota` cmd `url` became a path the node resolves against its server) |
 
 Decisions: **D5 accepted** (Charles, 4 Dec 2026): secret-free firmware, per-node settings in NVS, public GitHub Release binaries. D6 (default unless Charles objects): delete = move to `trash`.

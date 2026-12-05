@@ -7,6 +7,7 @@ Storage layout (plain files, easy to glob from numpy/scipy later):
 """
 
 import asyncio
+import contextlib
 import io
 import json
 import os
@@ -30,6 +31,7 @@ from pydantic import BaseModel, Field
 
 from . import detect as det
 from . import learn
+from . import firmware as fw
 from .stream import MAX_STREAM_S, SAMPLE_RATE, StreamRecorder
 
 STATIC = Path(__file__).parent / "static"
@@ -67,7 +69,19 @@ def _version() -> str:
 
 VERSION = _version()
 
-app = FastAPI(title="whistle-lab")
+def firmware_store() -> fw.FirmwareStore:
+    return fw.FirmwareStore(data_dir() / "firmware")
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_: FastAPI):
+    poller = asyncio.create_task(fw.poll_forever(firmware_store())) if fw.REPO else None
+    yield
+    if poller:
+        poller.cancel()
+
+
+app = FastAPI(title="whistle-lab", lifespan=lifespan)
 
 UI_CLIENT = os.environ.get("WHISTLE_UI_CLIENT", "")
 LAN_PATHS = ("/api/device/", "/health")
@@ -463,6 +477,33 @@ def device_heartbeat(body: dict):
         f.write(json.dumps(body) + "\n")
     print("[heartbeat] " + " ".join(f"{k}={v}" for k, v in body.items() if k != "received"), flush=True)
     return {"ok": True}
+
+
+@app.get("/api/device/firmware/{rev}.bin", dependencies=[Depends(require_device_token)])
+def device_firmware(rev: str):
+    try:
+        path = firmware_store().bin_path(rev)
+    except fw.FirmwareError as e:
+        raise HTTPException(400, str(e))
+    if not path.exists():
+        raise HTTPException(404)
+    return FileResponse(path, media_type="application/octet-stream")
+
+
+@app.get("/api/firmware/latest")
+def firmware_latest():
+    if (latest := firmware_store().latest()) is None:
+        raise HTTPException(404, "no firmware cached yet")
+    return latest
+
+
+@app.post("/api/firmware", status_code=201)
+async def firmware_upload(rev: str = Form(...), image: UploadFile = File(...)):
+    """For builds that never went through CI: becomes the latest image."""
+    try:
+        return firmware_store().add(rev, await image.read())
+    except fw.FirmwareError as e:
+        raise HTTPException(400, str(e))
 
 
 DEBUG_STREAM_DATASET = "device-debug"
