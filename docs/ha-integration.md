@@ -8,7 +8,8 @@ heard by several rooms, into one house-wide event, and mirrors the server's patt
 
 HACS → Custom repositories → this repo, type Integration; or copy `custom_components/whistle` into HA's
 `config/custom_components/`. Restart, then Settings → Devices & services → Add → Whistle (it is also offered
-once a node's `whistle/<node>/info` appears). Needs the MQTT integration and HA 2025.10+.
+once a node's `whistle/<node>/info` appears). Needs the MQTT integration and HA 2025.10+. HACS offers the repository's default-branch commit as the version: the
+CI firmware releases (`fw-<rev>`) are pre-releases and HACS ignores them.
 
 Put each node's device (`whistle-…`, created by its discovery) in the Area of the room it is in. The Area
 name is the room; the firmware knows nothing about rooms.
@@ -76,6 +77,11 @@ Options (Configure on the integration): `collect_s` 1.5, `match_s` 0.4, `confide
 With a server configured, every node seen on `whistle/+/status` gets an **update entity**
 (`update.whistle_<node>_firmware`) on the node's own MQTT device (matched by the discovery identifier
 `whistle_<node>`; the entity is added to that device, it does not own it). Without a server there are none.
+
+The entity sets `device_entry` to the MQTT device from the device registry rather than giving `device_info`, which
+on recent HA creates a second device owned by this integration. If MQTT discovery has not created the device yet, the
+entity is added when it appears. Setup also removes this entry from any `mqtt`-identified device an earlier version
+created.
 
 - `installed_version` = `fw` of `whistle/<node>/info`; `latest_version` = `rev` of the server's
   `GET /api/firmware/latest` ([addon.md](addon.md#firmware-images)), fetched with the status poll but at most every

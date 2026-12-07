@@ -52,6 +52,12 @@ def test_non_firmware_and_draft_releases_ignored(store):
     assert store.sync_release([other, draft], {**files, **dfiles}.__getitem__) is None
 
 
+def test_prereleases_are_adopted(store):
+    meta, files = release("abc1234")
+    meta["prerelease"] = True
+    assert store.sync_release([meta], files.__getitem__)["rev"] == "abc1234"
+
+
 def test_keeps_last_three(store):
     for i in range(5):
         store.add(f"r{i}", bytes([i]) * 10)

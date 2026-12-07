@@ -130,6 +130,8 @@ Every push to `main` touching `firmware/` builds `atom-echo-public` with `GIT_RE
 `firmware.bin` exceeds 90% of the app partition, and publishes GitHub Release `fw-<rev>` with `whistle-<rev>.bin`
 and `manifest.json` (`{rev, sha256, size, built_at}`). The binaries are public and contain no secrets. The add-on
 caches the newest one and serves it to nodes ([docs/addon.md](../docs/addon.md#firmware-images)).
+They are created as pre-releases so HACS does not offer `fw-<rev>` as a version of the integration; the add-on lists
+`/releases` and does not care.
 
 Full procedure and troubleshooting: `.claude/skills/flash-board/SKILL.md`.
 
