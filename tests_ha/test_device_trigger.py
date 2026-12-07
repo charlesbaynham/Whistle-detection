@@ -9,6 +9,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 
+from conftest import mqtt_device
 from test_integration import DOMAIN, detect, online, setup  # noqa: F401
 from test_patterns import DOORBELL, LIGHTS, setup_entry
 
@@ -44,8 +45,7 @@ async def test_lists_a_trigger_per_pattern_on_the_service_device_only(hass: Home
     online(hass, "f00001")
     detect(hass, "f00001", 25, etype="two_up")
     await hass.async_block_till_done()
-    node = dr.async_get(hass).async_get_or_create(
-        config_entry_id=hass.config_entries.async_entries(DOMAIN)[0].entry_id, identifiers={("mqtt", "whistle_f00001")})
+    node = mqtt_device(hass)
     assert await triggers(hass, service_device(hass).id) == {
         ("heard", "door_bell"), ("heard", "lights"), ("heard", "two_up")}
     assert await triggers(hass, node.id) == set()

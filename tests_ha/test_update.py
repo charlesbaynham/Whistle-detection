@@ -9,7 +9,8 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_mqtt_message
 
-from test_server import FIRMWARE, GOOD, STATUS, URL, configured, poll
+from conftest import mqtt_device
+from test_server import FIRMWARE, GOOD, PATTERNS, STATUS, URL, configured, poll
 
 OLD, NEW = "a1b2c3d", "e4f5a6b"
 IMAGE = {"rev": NEW, "sha256": "ab" * 32, "size": 1048576, "built_at": "2026-12-04T10:00:00Z"}
@@ -19,6 +20,8 @@ ENTITY = "update.whistle_f00001_firmware"
 @pytest.fixture
 async def node(hass, aioclient_mock, mqtt_mock):
     aioclient_mock.get(FIRMWARE, json=IMAGE)
+    mqtt_device(hass)
+    mqtt_device(hass, "f00002")
     entry = await configured(hass, aioclient_mock, mqtt_mock, url=URL, api_token="tok")
     async_fire_mqtt_message(hass, "whistle/f00001/status", "online")
     info(hass, OLD)
@@ -56,6 +59,43 @@ async def test_entity_per_node_on_the_nodes_own_device(hass, node):
     assert (s.state, s.attributes["installed_version"], s.attributes["latest_version"]) == ("on", OLD, NEW)
     device = dr.async_get(hass).async_get_device(identifiers={("mqtt", "whistle_f00001")})
     assert er.async_get(hass).async_get(ENTITY).device_id == device.id
+    assert device.name == "whistle-echo"
+    assert node.entry_id not in device.config_entries
+
+
+async def test_no_device_of_ours_carries_an_mqtt_identifier(hass, node):
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), node.entry_id)
+    assert not [d for d in devices if any(domain == "mqtt" for domain, _ in d.identifiers)]
+
+
+async def test_entity_waits_for_the_device_to_be_discovered(hass, aioclient_mock, mqtt_mock):
+    aioclient_mock.get(FIRMWARE, json=IMAGE)
+    entry = await configured(hass, aioclient_mock, mqtt_mock, url=URL, api_token="tok")
+    async_fire_mqtt_message(hass, "whistle/f00001/status", "online")
+    await hass.async_block_till_done()
+    assert er.async_get(hass).async_get(ENTITY) is None
+    device = mqtt_device(hass)
+    await hass.async_block_till_done()
+    assert er.async_get(hass).async_get(ENTITY).device_id == device.id
+    assert dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id) != []
+
+
+async def test_stray_mqtt_device_from_earlier_versions_is_removed(hass, aioclient_mock, mqtt_mock):
+    aioclient_mock.get(FIRMWARE, json=IMAGE)
+    entry = MockConfigEntry(domain="whistle", unique_id="whistle", data={"url": URL, "api_token": "tok"})
+    entry.add_to_hass(hass)
+    registry = dr.async_get(hass)
+    stray = registry.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("mqtt", "whistle_f00001")}, name="Whistle")
+    real = mqtt_device(hass)
+    assert stray.id != real.id or entry.entry_id in real.config_entries
+    aioclient_mock.get(STATUS, json=GOOD)
+    aioclient_mock.get(PATTERNS, json=[])
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not [d for d in dr.async_entries_for_config_entry(registry, entry.entry_id)
+                if any(domain == "mqtt" for domain, _ in d.identifiers)]
+    assert registry.async_get(real.id) is not None
 
 
 async def test_up_to_date_and_dirty_builds(hass, node):
@@ -69,6 +109,7 @@ async def test_up_to_date_and_dirty_builds(hass, node):
 
 async def test_no_server_image_means_unknown(hass, aioclient_mock, mqtt_mock):
     aioclient_mock.get(FIRMWARE, status=404)
+    mqtt_device(hass)
     await configured(hass, aioclient_mock, mqtt_mock, url=URL, api_token="tok")
     async_fire_mqtt_message(hass, "whistle/f00001/status", "online")
     info(hass, OLD)

@@ -15,6 +15,8 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
+from conftest import mqtt_device
+
 DOMAIN = "whistle"
 ROOMS = {"f00001": "Kitchen", "f00002": "Lounge", "f00003": "Bedroom"}
 
@@ -25,10 +27,7 @@ async def setup(hass: HomeAssistant, mqtt_mock):
     entry.add_to_hass(hass)
     for node, room in ROOMS.items():
         area = ar.async_get(hass).async_create(room)
-        dev = dr.async_get(hass).async_get_or_create(
-            config_entry_id=entry.entry_id, identifiers={("mqtt", f"whistle_{node}")}
-        )
-        dr.async_get(hass).async_update_device(dev.id, area_id=area.id)
+        dr.async_get(hass).async_update_device(mqtt_device(hass, node).id, area_id=area.id)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     return mqtt_mock

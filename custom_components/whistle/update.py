@@ -8,9 +8,9 @@ from typing import Any
 
 from homeassistant.components import mqtt
 from homeassistant.components.update import UpdateDeviceClass, UpdateEntity, UpdateEntityFeature
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -26,13 +26,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: WhistleConfigEntry, add:
     if (server := hub.server) is None:
         return
 
+    awaiting_device: set[str] = set()
+
     def add_node(node: str) -> None:
-        add([NodeFirmware(entry, server, node)])
+        if device := dr.async_get(hass).async_get_device(identifiers={device_identifier(node)}):
+            awaiting_device.discard(node)
+            add([NodeFirmware(entry, server, node, device)])
+        else:
+            awaiting_device.add(node)
+
+    @callback
+    def on_device_registry_updated(event: Event) -> None:
+        for node in list(awaiting_device):
+            add_node(node)
 
     for node in hub.nodes:
         add_node(node)
     hub.node_listeners.append(add_node)
     entry.async_on_unload(lambda: hub.node_listeners.remove(add_node))
+    entry.async_on_unload(hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, on_device_registry_updated))
 
 
 class NodeFirmware(CoordinatorEntity[ServerCoordinator], UpdateEntity):
@@ -40,12 +52,12 @@ class NodeFirmware(CoordinatorEntity[ServerCoordinator], UpdateEntity):
     _attr_device_class = UpdateDeviceClass.FIRMWARE
     _attr_supported_features = UpdateEntityFeature.INSTALL | UpdateEntityFeature.PROGRESS
 
-    def __init__(self, entry: WhistleConfigEntry, coordinator: ServerCoordinator, node: str):
+    def __init__(self, entry: WhistleConfigEntry, coordinator: ServerCoordinator, node: str, device: dr.DeviceEntry):
         super().__init__(coordinator)
         self.node = node
         self.entity_id = f"update.whistle_{node}_firmware"
         self._attr_unique_id = f"{entry.entry_id}_{node}_firmware"
-        self._attr_device_info = DeviceInfo(identifiers={device_identifier(node)})
+        self.device_entry = device  # MQTT discovery owns the device; device_info would create our own
         self._installed: str | None = None
         self._ota: dict[str, Any] = {}
         self._installing = False

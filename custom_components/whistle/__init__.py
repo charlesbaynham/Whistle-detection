@@ -209,6 +209,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: WhistleConfigEntry) -> bool:
     if not await mqtt.async_wait_for_mqtt_client(hass):
         raise ConfigEntryNotReady("MQTT is not available")
+    _drop_devices_shadowing_mqtt(hass, entry)
     entry.runtime_data = WhistleHub(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await entry.runtime_data.async_start(entry)
@@ -218,6 +219,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: WhistleConfigEntry) -> b
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_SERVER_UNREACHABLE)
     return True
+
+
+def _drop_devices_shadowing_mqtt(hass: HomeAssistant, entry: WhistleConfigEntry) -> None:
+    """Earlier versions attached update entities with an mqtt DeviceInfo, creating a second device per node."""
+    registry = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+        if device.identifiers and all(domain == "mqtt" for domain, _ in device.identifiers):
+            registry.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
 
 
 async def _on_entry_updated(hass: HomeAssistant, entry: WhistleConfigEntry) -> None:
